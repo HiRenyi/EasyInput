@@ -465,7 +465,7 @@ internal class AuxCodeController(private val service: XimeInputMethodService) {
             key == BACK -> { session.backspace(input); return true }
             key.startsWith(STROKE_FILTER_PREFIX) -> {
                 val stroke = key.removePrefix(STROKE_FILTER_PREFIX).singleOrNull()?.uppercaseChar() ?: return true
-                session.addStrokeAtEnd(input, stroke)
+                session.drawStroke(input, stroke)
                 return true
             }
             key.startsWith(PAD_PREFIX) -> {
@@ -608,6 +608,16 @@ internal class AuxCodeController(private val service: XimeInputMethodService) {
             return
         }
         if (session.prune(result.inputText) || shownStale()) refreshState()
+    }
+
+    /** 在选词成功后、刷新下一段候选前同步撤掉首字限制。只清手写条件。 */
+    fun afterCandidateSelection() {
+        if (!session.finishSelection()) return
+        service.rimeEngine.editAuxCode { input ->
+            session.prune(input)
+            session.spec(::allowed)
+        }
+        refreshState()
     }
 
     fun reset() {

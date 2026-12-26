@@ -19,7 +19,7 @@ class StrokeSlideAccumulatesTest {
         val session = AuxCodeSession()
         for (stroke in strokes) {
             if (AuxCodeController.dropsWhenAuxOff(session, open = false, padOpen = false, layoutAllowsStrokes)) session.reset()
-            session.addStrokeAtEnd(input, stroke)
+            session.drawStroke(input, stroke)
         }
         return session
     }
@@ -27,18 +27,18 @@ class StrokeSlideAccumulatesTest {
     @Test
     fun `slid strokes add up when no aux code switch is on`() {
         val session = drawWithAuxOff("shi", "HSP")
-        assertEquals(listOf(AuxCodeSession.Condition(3, "HSP")), session.conditions())
+        assertEquals("^\tHSP", session.spec { it })
     }
 
     @Test
-    fun `typing more pinyin keeps the strokes already drawn on earlier syllables`() {
+    fun `changing pinyin clears previous first character strokes`() {
         val session = AuxCodeSession()
-        session.addStrokeAtEnd("shi", 'H')
-        // 接着打 jian：字母键进来也先问一遍，笔画条件不能被清。
+        session.drawStroke("shi", 'H')
+        // 按键进入前先保留，输入变化后才清掉这组条件。
         assertFalse(AuxCodeController.dropsWhenAuxOff(session, open = false, padOpen = false, strokeFilterAvailable = true))
         session.prune("shijian")
-        session.addStrokeAtEnd("shijian", 'S')
-        assertEquals(listOf(AuxCodeSession.Condition(3, "H"), AuxCodeSession.Condition(7, "S")), session.conditions())
+        session.drawStroke("shijian", 'S')
+        assertEquals("^\tS", session.spec { it })
     }
 
     @Test
@@ -54,6 +54,6 @@ class StrokeSlideAccumulatesTest {
     @Test
     fun `strokes go when the layout cannot filter by strokes`() {
         // 英文、不支持辅助码的布局：照旧清掉。
-        assertEquals(listOf(AuxCodeSession.Condition(3, "P")), drawWithAuxOff("shi", "HSP", layoutAllowsStrokes = false).conditions())
+        assertEquals("^\tP", drawWithAuxOff("shi", "HSP", layoutAllowsStrokes = false).spec { it })
     }
 }

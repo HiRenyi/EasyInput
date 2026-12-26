@@ -15,6 +15,16 @@ class VolcengineSpeechApiTest {
 
     private fun hex(s: String) = ByteArray(s.length / 2) { s.substring(it * 2, it * 2 + 2).toInt(16).toByte() }
 
+    @Test fun preferPunctuatedUtterancesOnlyWhenTranscriptIsIdentical() {
+        fun result(full: String, part: String) = api.resultText(JSONObject().put("result",
+            JSONObject().put("text", full).put("utterances",
+                org.json.JSONArray().put(JSONObject().put("text", part)))))
+        assertEquals("你好，明天见。", result("你好明天见", "你好，明天见。"))
+        assertEquals("明天见", result("明天见", "今天见。"))
+        assertEquals("明天见！", result("明天见！", "明天见。"))
+        assertEquals("123", result("123", "1.23"))
+    }
+
     @Test fun twoPassIsLimitedToTheOfficialAsyncRoute() {
         val official = "openspeech.bytedance.com"
         val path = "/api/v3/sauc/bigmodel_async"

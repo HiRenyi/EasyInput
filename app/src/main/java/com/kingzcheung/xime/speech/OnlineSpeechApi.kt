@@ -507,11 +507,16 @@ class OnlineApiAsrBackend(
 
     override fun stop() {
         val pcm = audio.takeAndReset()
-        val session = live.also { live = null }
-        if (pcm.isEmpty()) { session?.cancel(); onState?.invoke(RecognitionState.IDLE); return }
+        val session = live
+        if (pcm.isEmpty()) { cancel(); return }
         onState?.invoke(RecognitionState.PROCESSING)
-        (session?.let { runCatching { it.finish() } } ?: OnlineSpeechApi.transcribe(context, pcm, language))
-            .onSuccess {
+        // 松手后服务器还会补发中间结果，直到 finish 返回都要保留该流的来源和标点。
+        val transcript = try {
+            session?.let { runCatching { it.finish() } } ?: OnlineSpeechApi.transcribe(context, pcm, language)
+        } finally {
+            if (live === session) live = null
+        }
+        transcript.onSuccess {
                 resultSource = if (it.isBlank()) null else VoiceSource.online(
                     session?.officialStream == true, session?.finalHasText ?: true)
                 keepsPunctuation = true

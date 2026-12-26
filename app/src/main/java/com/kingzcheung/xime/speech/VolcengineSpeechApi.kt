@@ -192,12 +192,18 @@ internal object VolcengineSpeechApi {
     /** 识别结果：result.text；它是空的时把 utterances 里的句子按顺序拼起来。没有 result 时为 null。 */
     fun resultText(json: JSONObject?): String? {
         val result = json?.optJSONObject("result") ?: (json?.opt("result") as? JSONArray)?.optJSONObject(0) ?: return null
-        (result.opt("text") as? String)?.trim()?.takeIf { it.isNotEmpty() }?.let { return it }
-        val utterances = result.optJSONArray("utterances") ?: return ""
+        val full = (result.opt("text") as? String).orEmpty().trim()
+        val utterances = result.optJSONArray("utterances") ?: return full
         // 分句边界可能带有英文单词间的空格，只修剪整个结果两端。JSON null 不能上屏为 "null"。
-        return (0 until utterances.length()).joinToString("") {
+        val sentences = (0 until utterances.length()).joinToString("") {
             (utterances.optJSONObject(it)?.opt("text") as? String).orEmpty()
         }.trim()
+        if (full.isEmpty()) return sentences
+        // 只补同一段文字中分句已经返回的标点。整段有改写、数字或英文空格不同时保留整段。
+        val marks = "，。？！、；：?!;"
+        if (sentences.length > full.length && full.none { it in marks } &&
+            sentences.filterNot { it in marks } == full) return sentences
+        return full
     }
 
     /** 火山引擎的错误码 → 一句人话，后面跟接口自己给的原因。 */

@@ -13,6 +13,26 @@ package com.kingzcheung.xime.rime
 internal class AuxCodeSession {
     data class Condition(val offset: Int, val codes: String)
 
+    // 手写笔画只筛当前候选的首字。和按音节位置设置的声调、形码分开。
+    private var firstStrokes = ""
+    val filteringFirst get() = firstStrokes.isNotEmpty()
+
+    fun drawStroke(input: String, stroke: Char): Boolean {
+        if (input.isEmpty() || stroke !in "HSPNZ") return false
+        prune(input)
+        close()
+        snapshot = input
+        firstStrokes += stroke
+        return true
+    }
+
+    // Rime 分段选字后原始编码可能完全不变，因此不能只靠 prune(input)。
+    fun finishSelection(): Boolean {
+        if (!filteringFirst) return false
+        firstStrokes = ""
+        return true
+    }
+
     private val conditions = ArrayList<Condition>()
     /** 输入在条件写下时的样子：条件前面的输入改了，这条就不算了。 */
     private var snapshot = ""
@@ -22,7 +42,7 @@ internal class AuxCodeSession {
     /** 引导输入输满自动收起的那一条（如 he;dn）：紧接着按退格先删第二码并重开补码，再退第一码，再退引导步。 */
     private var autoClosedOffset: Int? = null
 
-    val isEmpty: Boolean get() = conditions.isEmpty() && openOffset == null
+    val isEmpty: Boolean get() = !filteringFirst && conditions.isEmpty() && openOffset == null
     val isOpen: Boolean get() = openOffset != null
 
     fun conditions(): List<Condition> = conditions.toList()
@@ -30,7 +50,7 @@ internal class AuxCodeSession {
     /** 只有键上划下 / 笔画行点下的笔画（横竖撇点折），没开着补码：辅助码开关都关着时也要留到上屏。 */
     fun strokesOnly(): Boolean = openOffset == null && conditions.all { c -> c.codes.all { it in "HSPNZ" } }
 
-    fun reset() { conditions.clear(); snapshot = ""; openOffset = null; autoClosedOffset = null }
+    fun reset() { firstStrokes = ""; conditions.clear(); snapshot = ""; openOffset = null; autoClosedOffset = null }
 
     /** 输入变了：去掉够不着或前面改过的条件。返回有没有变化。 */
     fun prune(input: String): Boolean {
@@ -40,7 +60,8 @@ internal class AuxCodeSession {
             input.regionMatches(0, snapshot, 0, offset) }
         val before = conditions.size
         conditions.removeAll { !holds(it.offset) }
-        var changed = conditions.size != before
+        val droppedFirst = input != snapshot && finishSelection()
+        var changed = droppedFirst || conditions.size != before
         if (openOffset?.let(holds) == false) { openOffset = null; changed = true }
         if (autoClosedOffset?.let { it != input.length || !holds(it) } == true) autoClosedOffset = null
         if (!isEmpty) snapshot = input
@@ -116,22 +137,6 @@ internal class AuxCodeSession {
         return true
     }
 
-    /**
-     * 键盘上划笔画、展开页笔画行（12-13 他：两套笔画筛选要统一）：给当前输入结尾那个字加一笔，不打开补码态，
-     * 后面的字母照常是拼音；和「辅」小键盘的笔画是同一条条件，整句候选都按它筛，退格一笔一笔退。
-     */
-    fun addStrokeAtEnd(input: String, stroke: Char): Boolean {
-        if (stroke !in "HSPNZ" || input.isEmpty()) return false
-        prune(input)
-        if (openOffset == input.length) return add(stroke)
-        if (openOffset != null) close()
-        autoClosedOffset = null
-        val offset = input.length
-        snapshot = input
-        put(offset, codesAt(offset) + stroke)
-        return true
-    }
-
     /** 开着的那条还没补任何码。 */
     fun openCodesEmpty(): Boolean = openOffset?.let { codesAt(it).isEmpty() } ?: false
 
@@ -143,6 +148,10 @@ internal class AuxCodeSession {
     /** 退格：开着的那条先退一个码，退空就收起；没开着时只退正好在输入结尾的那条。没东西可退返回 false，退格照常删拼音。 */
     fun backspace(input: String): Boolean {
         prune(input)
+        if (filteringFirst && openOffset == null) {
+            firstStrokes = firstStrokes.dropLast(1)
+            return true
+        }
         val offset = openOffset ?: input.length.takeIf { end -> conditions.any { it.offset == end } } ?: return false
         val current = codesAt(offset)
         if (current.isEmpty()) {
@@ -170,6 +179,8 @@ internal class AuxCodeSession {
 
     /** 交给引擎的条件（每行“位置\t对得上的字”）；码还没打、或一个字都对不上的条不写。 */
     fun spec(allowed: (String) -> String?): String = buildString {
+        // ^ 由引擎按未确认片段的首字过滤，单字、词和整句走同一规则。
+        if (filteringFirst) append("^\t").append(allowed(firstStrokes).orEmpty())
         for (c in conditions) {
             if (c.codes.isEmpty()) continue
             val chars = allowed(c.codes) ?: continue
@@ -185,6 +196,11 @@ internal class AuxCodeSession {
             c.codes.map(::glyph).joinToString("") + if (c.offset == openOffset) "_" else ""
         }.toMutableList()
         if (openOffset != null && conditions.none { it.offset == openOffset }) parts += "_"
+        if (filteringFirst) {
+            val drawn = "首字 " + firstStrokes.map(::glyph).joinToString("")
+            if (parts.isEmpty()) return drawn
+            parts.add(0, drawn)
+        }
         return if (parts.isEmpty()) "" else "辅 " + parts.joinToString("·")
     }
 

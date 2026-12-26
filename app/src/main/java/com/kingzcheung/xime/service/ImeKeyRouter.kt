@@ -3987,6 +3987,7 @@ internal class ImeKeyRouter(private val service: XimeInputMethodService) {
             }
             service.rimeEngine.selectCandidateAtRevision(rimeIndex, snapshot.engineRevision) ?: return
         }
+        if (!isT9 || selectedCandidate != null) auxCode.afterCandidateSelection()
         val glideEntry = service.candidateTransform.glideAlternatives.entry
         service.candidateTransform.glideAlternatives.clear()
         com.kingzcheung.xime.stats.TypingStats.onCandidatePicked(index,
@@ -4136,6 +4137,7 @@ internal class ImeKeyRouter(private val service: XimeInputMethodService) {
                 if (it.t9 && it.learnSelection && !service.rimeEngine.t9MemorizeSelection(it.text)) {
                     FileLogger.w("ImeKeyRouter", "Selected T9 phrase was committed but learning failed (missing captured code or dictionary write failure)")
                 }
+                auxCode.reset()
                 if (it.t9) service.rimeEngine.clearQueuedT9Composition() else service.rimeEngine.clearQueuedComposition()
                 withEditor {
                     discardPendingCandidateCommit()
@@ -4639,6 +4641,7 @@ internal class ImeKeyRouter(private val service: XimeInputMethodService) {
             val resolved = if (refined == null) globalIndex
                 else refinedTapIndex(snapshot, globalIndex, true, refined) ?: return
             val selection = service.rimeEngine.selectCandidateAtRevision(resolved, refined ?: snapshot.engineRevision, global = true) ?: return
+            auxCode.afterCandidateSelection()
             val glideEntry = service.candidateTransform.glideAlternatives.entry
             service.candidateTransform.glideAlternatives.clear()
             com.kingzcheung.xime.stats.TypingStats.onCandidatePicked(globalIndex,

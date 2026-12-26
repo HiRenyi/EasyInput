@@ -122,6 +122,31 @@ class VolcengineLiveSessionTest {
         assertEquals(VoiceSource.VOLC_FALLBACK, VoiceSource.interrupted(true, true))
     }
 
+    @Test fun partialAfterReleaseStillBelongsToTheOfficialStream() {
+        val processing = CountDownLatch(1)
+        val localClient = client.newBuilder().addInterceptor { chain ->
+            chain.proceed(chain.request().newBuilder().url("http://127.0.0.1:${server.port}/").build())
+        }.build()
+        server.replies = { i, last ->
+            check(processing.await(4, TimeUnit.SECONDS))
+            serverFrame("你好，明天见。", if (last) -(i + 1) else i + 1, last)
+        }
+        val backend = OnlineApiAsrBackend(org.mockito.kotlin.mock<android.content.Context>())
+        val partials = mutableListOf<Pair<Boolean, String>>()
+        val session = VolcengineSpeechApi.LiveSession(localClient,
+            "wss://openspeech.bytedance.com/api/v3/sauc/bigmodel_async", "", "test", "", { _, _ -> "HTTP" }) {
+            partials.add(backend.isVolcLive to it)
+        }
+        installLoopbackSession(backend, session)
+        backend.setCallbacks({}, onStateChange = { if (it == RecognitionState.PROCESSING) processing.countDown() },
+            onError = { fail(it) })
+        backend.processAudioChunk(ByteArray(api.PACKET_BYTES + 2))
+        backend.stop()
+        assertEquals(listOf(true to "你好，明天见。"), partials)
+        assertFalse(backend.isVolcLive)
+        assertEquals(VoiceSource.VOLC_FINAL, backend.resultSource)
+    }
+
     @Test fun officialAsyncRequestPreservesRevisedFinalTextOnTheWire() {
         val official = "wss://openspeech.bytedance.com/api/v3/sauc/bigmodel_async"
         val localClient = client.newBuilder().addInterceptor { chain ->

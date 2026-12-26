@@ -810,8 +810,7 @@ fun KeyboardView(
         var strokeRevision by remember { mutableIntStateOf(0) }
         fun clearCandidateStroke() { strokeCode = ""; strokeWindow = false }
         fun addCandidateStroke(code: Char) {
-            // 12-13（GitHub 991，他：两套笔画筛选要统一）：正在打拼音时，键盘上划的笔画、展开页笔画行点的笔画都交给引擎，
-            // 和「辅」小键盘的笔画是同一条条件：整句候选都筛，空格上屏的是筛过的，退格一笔一笔退。
+            // 手写和展开页的笔画都筛当前未选部分的第一个字，选定后下一段从空笔画开始。
             // 只剩联想词（已上屏）或在改句子里某个词时，没有引擎输入可挂，照旧在界面上筛眼前这几个词。
             if (candidateState.value.isComposing && sentenceEdit == null) {
                 callbacks.onKeyPress(com.kingzcheung.xime.service.AuxCodeController.STROKE_FILTER_PREFIX + code.lowercaseChar(), false)

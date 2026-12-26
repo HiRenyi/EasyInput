@@ -28,27 +28,24 @@ class AuxCodeSessionTest {
         assertEquals(23, s.conditions().single().offset)
     }
 
-    /** 12-13（GitHub 991）：键盘上划的笔画、展开页笔画行走同一条条件，不打开补码态，后面的字母照常是拼音，退格一笔一笔退。 */
     @Test fun swipedStrokesJoinTheSameConditionWithoutOpeningAux() {
         val s = AuxCodeSession()
-        assertTrue(s.addStrokeAtEnd("zai", 'H'))
-        assertTrue(s.addStrokeAtEnd("zai", 'S'))
+        assertTrue(s.drawStroke("zai", 'H'))
+        assertTrue(s.drawStroke("zai", 'S'))
         assertFalse(s.isOpen)
-        assertEquals(listOf(AuxCodeSession.Condition(3, "HS")), s.conditions())
-        assertEquals("辅 一丨", s.label())
-        assertFalse(s.addStrokeAtEnd("zai", 'x'))
-        assertFalse(s.addStrokeAtEnd("", 'H'))
-        // 接着打下一个字：条件留在「在」上。
-        assertTrue(s.addStrokeAtEnd("zaitao", 'P'))
-        assertEquals(listOf(AuxCodeSession.Condition(3, "HS"), AuxCodeSession.Condition(6, "P")), s.conditions())
+        assertEquals("^\tHS", s.spec { it })
+        assertEquals("首字 一丨", s.label())
+        assertFalse(s.drawStroke("zai", 'x'))
+        assertFalse(s.drawStroke("", 'H'))
+        assertTrue(s.drawStroke("zaitao", 'P'))
+        assertEquals("^\tP", s.spec { it })
         assertTrue(s.backspace("zaitao"))
-        assertEquals(listOf(AuxCodeSession.Condition(3, "HS")), s.conditions())
-        // 「辅」开着时划的笔画加进开着的那条。
+        assertTrue(s.isEmpty)
         val open = AuxCodeSession()
         assertTrue(open.toggle("zai"))
-        assertTrue(open.addStrokeAtEnd("zai", 'N'))
-        assertTrue(open.isOpen)
-        assertEquals(listOf(AuxCodeSession.Condition(3, "N")), open.conditions())
+        assertTrue(open.drawStroke("zai", 'N'))
+        assertFalse(open.isOpen)
+        assertEquals("^\tN", open.spec { it })
     }
 
     @Test fun padStaysOpenAcrossDeletingPinyin() {
@@ -213,6 +210,51 @@ class AuxCodeSessionTest {
         assertTrue('再' in rows.getValue("a"))
         assertTrue(rows.keys.all { it.length in 1..2 && it.all { c -> c in 'a'..'z' } })
         assertEquals("", AuxCodeTables.load(::asset, null).autoTable())
+    }
+
+    @Test fun strokesFollowTheFirstUnconfirmedCharacterAcrossMultiplePicks() {
+        val t = AuxCodeTables.load(::asset, null)
+        val s = AuxCodeSession()
+        val input = "shijian"
+        fun filter() = s.spec { t.allowed(it) }
+        assertTrue(s.drawStroke(input, 'S'))
+        assertTrue(s.drawStroke(input, 'Z'))
+        assertEquals("首字 丨乛", s.label())
+        val first = filter()
+        assertTrue(first.startsWith("^\t"))
+        assertTrue('时' in first && '十' !in first)
+        assertFalse(s.prune(input))
+        assertTrue(s.finishSelection())
+        assertEquals("", filter())
+        assertEquals("", s.label())
+        assertTrue(s.isEmpty)
+        assertFalse(s.backspace(input))
+        // 选「时」后原始编码相同，下一次独立过滤「间」。
+        assertTrue(s.drawStroke(input, 'N'))
+        assertTrue(s.drawStroke(input, 'S'))
+        assertEquals("首字 丶丨", s.label())
+        assertTrue('间' in filter() && '时' !in filter())
+        assertTrue(s.backspace(input))
+        assertEquals("首字 丶", s.label())
+        assertTrue(s.backspace(input))
+        assertTrue(s.isEmpty)
+    }
+
+    @Test fun noMatchDoesNotSilentlyTurnTheFilterOffAndSelectionKeepsOtherAux() {
+        val s = AuxCodeSession()
+        assertTrue(s.addToneAtEnd("CUEF", '4'))
+        assertTrue(s.drawStroke("CUEF", 'H'))
+        assertEquals("^\t\n4\t是", s.spec { if (it == "4") "是" else null })
+        assertTrue(s.finishSelection())
+        assertEquals("4\t是", s.spec { "是" })
+        assertFalse(s.finishSelection())
+        s.reset()
+        assertTrue(s.drawStroke("CUEF", 'P'))
+        assertTrue(s.prune("CU"))
+        assertTrue(s.isEmpty)
+        s.drawStroke("CU", 'H')
+        s.reset()
+        assertEquals("", s.label())
     }
 
     @Test fun strokesFilterCharacters() {

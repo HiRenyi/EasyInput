@@ -13,6 +13,11 @@ internal object RenyiInputDefaults {
 
     fun applyOnce(context: Context) {
         val prefs = SettingsPreferences.getPrefsPublic(context)
+        // 升级时打开一次，之后尊重用户在「语音标点」中的选择。
+        if (!prefs.getBoolean("renyi_022_punctuation", false)) {
+            prefs.edit().putBoolean(SettingsPreferences.KEY_STT_AUTO_PUNCTUATION, true)
+                .putBoolean("renyi_022_punctuation", true).apply()
+        }
         if (prefs.getBoolean(MIGRATION, false)) return
         val slides = gestures(KeyboardInputPreferences.read(context)).keySlides
         val edit = prefs.edit()

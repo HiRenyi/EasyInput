@@ -630,7 +630,9 @@ class SpeechRecognitionManager(
                 val segment = SpeechSegment(
                     text = text.trim(),
                     language = language,
-                    serverPunctuation = !partial && currentBackend.resultKeepsPunctuation,
+                    // 火山实时返回的分句也可能已有标点。最终结果仍以实际后端为准，包括本地补识别。
+                    serverPunctuation = if (partial) currentBackend is OnlineApiAsrBackend && currentBackend.isVolcLive
+                        else currentBackend.resultKeepsPunctuation,
                     source = when {
                         currentBackend.isLocalBackend -> VoiceSource.LOCAL
                         currentBackend !is OnlineApiAsrBackend -> null

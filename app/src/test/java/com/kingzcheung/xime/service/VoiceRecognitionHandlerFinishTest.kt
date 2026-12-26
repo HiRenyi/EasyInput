@@ -387,6 +387,19 @@ class VoiceRecognitionHandlerFinishTest {
         assertEquals("你好，世界。 本地 备用", editor.toString())
     }
 
+    @Test fun liveVolcComposingRetainsPunctuationAndRevisions() {
+        autoPunctuation = true
+        fun partial(value: String) = segmentedCallback!!.invoke(listOf(
+            SpeechSegment(value, InputLanguage.CHINESE, true, source = VoiceSource.VOLC_PREVIEW)), true)
+        partial("出门了，带伞吗？")
+        verify(mockInputConnection).setComposingText(eq("出门了，带伞吗？"), eq(1))
+        partial("出门了，带伞吗？等一下。")
+        verify(mockInputConnection).setComposingText(eq("出门了，带伞吗？等一下。"), eq(1))
+        autoPunctuation = false
+        partial("回家了，下雨吗？")
+        verify(mockInputConnection).setComposingText(eq("回家了 下雨吗"), eq(1))
+    }
+
     @Test fun disabledPunctuationAlsoAppliesToOnlineResults() {
         startToolbar()
         segmentedResult(SpeechSegment("你好，世界。", InputLanguage.CHINESE, true))
