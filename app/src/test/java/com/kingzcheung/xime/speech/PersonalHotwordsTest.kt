@@ -17,6 +17,15 @@ class PersonalHotwordsTest {
         assertTrue(request.getBoolean("enable_nonstream"))
     }
 
+    @Test fun editableDefaultsSupportMixedTechnicalDictation() {
+        val request = VolcengineSpeechApi.requestJson(live, PersonalHotwords.INITIAL_TERMS)
+        assertFalse(request.getJSONObject("audio").has("language"))
+        val words = JSONObject(request.getJSONObject("request").getJSONObject("corpus")
+            .getString("context")).getJSONArray("hotwords")
+        assertEquals(listOf("WireGuard", "key", "SSH"), (0 until words.length()).map { words.getJSONObject(it).getString("word") })
+        assertFalse(VolcengineSpeechApi.requestJson(live, "").getJSONObject("request").has("corpus"))
+    }
+
     @Test fun privateByDefault() {
         assertFalse(VolcengineSpeechApi.requestJson(live).getJSONObject("request").has("corpus"))
         for (url in listOf(null, live.replace("wss:", "ws:"), live.replace(".com/", ".com.example/"),

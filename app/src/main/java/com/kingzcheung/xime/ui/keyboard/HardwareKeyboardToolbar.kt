@@ -133,6 +133,8 @@ internal fun HardwareKeyboardToolbar(
     selectedTextColor: Color = contentColor,
     accentColor: Color = contentColor,
     onVoice: (() -> Unit)? = null,
+    titanVoiceMessage: String? = null,
+    dismissVoiceMessage: () -> Unit = {},
     voiceActive: Boolean = false,
     /** 浮窗上的「手写」：打开屏幕上的手写板（能切公式）。null 时不放这个按钮。 */
     onHandwriting: (() -> Unit)? = null,
@@ -549,10 +551,13 @@ internal fun HardwareKeyboardToolbar(
             }
             val keyboardButtonSize = if (collapseTools) 36.dp else 44.dp
             var showDigits by remember(onTitanStroke != null) { mutableStateOf(false) }
-            if (numbersOnly && voiceActive && onVoice != null) {
-                Box(Modifier.width(stripWidth).height(TITAN_ROW_DP.dp).clickable(onClick = onVoice)
-                    .testTag("titan-voice-stop"), contentAlignment = Alignment.Center) {
-                    Text("正在听写 · 点此结束", color = accentColor, fontSize = 16.sp)
+            if (numbersOnly && ((voiceActive && onVoice != null) || titanVoiceMessage != null)) {
+                val action = if (voiceActive && onVoice != null) onVoice else dismissVoiceMessage
+                Box(Modifier.width(stripWidth).height(TITAN_ROW_DP.dp).clickable(onClick = action)
+                    .testTag(if (voiceActive) "titan-voice-stop" else "titan-voice-notice"),
+                    contentAlignment = Alignment.Center) {
+                    Text(titanVoiceMessage ?: "正在准备语音 · 点此结束", color = accentColor,
+                        fontSize = 16.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 }
             } else if (numbersOnly && onTitanStroke != null && !showDigits) {
                 TitanStrokeStrip(stripWidth, protectedContentColor, accentColor, onTitanStroke, onTitanUndo) { showDigits = true }

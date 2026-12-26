@@ -39,6 +39,14 @@ class HardwareKeyboardPreferencesTest {
         }
     }
 
+    @Test fun mediaIsOptionalAndCanBeDisabledAgain() {
+        assertFalse(HardwareKeyboardPreferences.read(context).mediaDictation)
+        for (enabled in listOf(true, false)) {
+            HardwareKeyboardPreferences.set(context, "media_dictation", enabled)
+            assertEquals(enabled, HardwareKeyboardPreferences.read(context).mediaDictation)
+        }
+    }
+
     @Test fun titanStripIsReversibleAndUsesAllTwelveKeys() {
         HardwareKeyboardPreferences.setFixedEdge(context, HardwareToolbarEdge.TOP)
         HardwareKeyboardPreferences.set(context, "titan_row", true)

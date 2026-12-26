@@ -18,6 +18,11 @@ internal object RenyiInputDefaults {
             prefs.edit().putBoolean(SettingsPreferences.KEY_STT_AUTO_PUNCTUATION, true)
                 .putBoolean("renyi_022_punctuation", true).apply()
         }
+        if (android.os.Build.MODEL.orEmpty().contains("titan", ignoreCase = true) &&
+            !prefs.getBoolean("renyi_026_titan_mixed", false)) {
+            prefs.edit().putBoolean(KeyboardInputPreferences.MIXED_INPUT_KEY, true)
+                .putBoolean("renyi_026_titan_mixed", true).apply()
+        }
         if (prefs.getBoolean(MIGRATION, false)) return
         val slides = gestures(KeyboardInputPreferences.read(context)).keySlides
         val edit = prefs.edit()

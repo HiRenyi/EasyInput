@@ -1,5 +1,6 @@
 package com.kingzcheung.xime.service
 
+import com.kingzcheung.xime.settings.matchesVoice
 import com.kingzcheung.xime.settings.voiceBinding
 import android.view.KeyEvent
 import com.kingzcheung.xime.settings.HardwareKeyboardOptions
@@ -33,7 +34,7 @@ internal class HardwareLanguageShortcuts {
         if (shift != null && (!isShift || shift != key)) shiftUsed = true
         if (key in held) return HardwareShortcutResult(consume = true)
         // Explicit recording takes precedence over the Titan Alt layer and the built-in SYM action.
-        val tool = if (options.voiceBinding?.matches(key, ctrl, alt, meta, shifted, titanScan) == true)
+        val tool = if (options.matchesVoice(key, ctrl, alt, meta, shifted, titanScan))
             HardwareToolShortcut.MICROPHONE
         else if (options.toolShortcuts && !meta && !shifted) when {
             ctrl && !alt && key == KeyEvent.KEYCODE_PERIOD -> HardwareToolShortcut.PUNCTUATION

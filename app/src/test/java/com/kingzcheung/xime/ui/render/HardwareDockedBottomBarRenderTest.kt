@@ -11,6 +11,7 @@ import androidx.compose.ui.layout.boundsInWindow
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.test.assertTextEquals
 import androidx.compose.ui.Alignment
 import com.kingzcheung.xime.ui.keyboard.HardwareKeyboardCandidateBar
 import com.kingzcheung.xime.service.titanDockTopPx
@@ -84,6 +85,33 @@ class HardwareDockedBottomBarRenderTest {
         assertFalse(binding.FUNC2.matches(ctrl, false, false, false, false, scan(ctrl, 253)))
         assertFalse(binding.FUNC2.matches(sym, false, false, false, false, scan(sym, 250, false)))
         assertEquals("下侧键（Func2）", binding.FUNC2.label())
+    }
+
+    @Test fun titanVoiceNoticeDismissesWithoutStartingAnotherRecording() {
+        KeyboardThemes.initFromConfig(ApplicationProvider.getApplicationContext<Context>())
+        val palette = resolveKeyboardPalette("pure_black", true)
+        var live by mutableStateOf(true)
+        var label by mutableStateOf<String?>("正在听写 · 点此结束")
+        var stops = 0
+        rule.setContent {
+            Box(Modifier.width(384.dp).height(160.dp)) {
+                CompositionLocalProvider(LocalKeyboardPalette provides palette,
+                    LocalKeyboardInputPreferences provides KeyboardInputPreferences()) {
+                    HardwareKeyboardToolbar(
+                        onShowKeyboard = {}, onEmoji = {}, onClipboard = {}, onSwitchLanguage = {},
+                        backgroundColor = palette.background, contentColor = palette.candidateText,
+                        onBoundsChanged = {}, position = HardwareToolbarPosition(0.5f, 1f),
+                        onPositionChange = {}, positionLocked = true, titanRow = true,
+                        customSymbols = com.kingzcheung.xime.settings.HardwareKeyboardPreferences.titanKeys,
+                        voiceActive = live, titanVoiceMessage = label, dismissVoiceMessage = { label = null },
+                        onVoice = { stops++; live = false; label = "请允许麦克风权限" })
+                }
+            }
+        }
+        rule.onNodeWithTag("titan-voice-stop").assertTextEquals("正在听写 · 点此结束").performClick()
+        rule.onNodeWithTag("titan-voice-notice").assertTextEquals("请允许麦克风权限").performClick()
+        rule.onNodeWithTag("titan-number-row").assertIsDisplayed()
+        rule.runOnIdle { assertEquals(1, stops) }
     }
 
     @Test fun titanInkTapsUndoAndNumberToggle() {

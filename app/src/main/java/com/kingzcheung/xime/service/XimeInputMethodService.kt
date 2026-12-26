@@ -15,7 +15,8 @@ import android.os.SystemClock
 import android.os.Looper
 import android.util.Log
 import com.kingzcheung.xime.settings.KeyboardHeightProfiles
-import com.kingzcheung.xime.settings.voiceBinding
+import com.kingzcheung.xime.settings.matchesVoice
+import com.kingzcheung.xime.util.PermissionHelper
 import com.kingzcheung.xime.settings.VoiceShortcut
 import android.view.KeyEvent
 import android.view.KeyCharacterMap
@@ -3695,7 +3696,10 @@ class XimeInputMethodService : InputMethodService(), LifecycleOwner, SavedStateR
                                 onEmoji = { showScreenKeyboardFromHardware(OverlayRoute.Emoji) },
                                 onClipboard = { showScreenKeyboardFromHardware(OverlayRoute.Clipboard()) },
                                 // 「语音转文本」关着时物理键盘工具条不放麦克风；「浮窗按钮」里关掉的也不放。
-                                onVoice = if (state.isSttEnabled && state.hardwareOptions.toolbarVoice) ({ handleHardwareTool(HardwareToolShortcut.MICROPHONE) }) else null,
+                                onVoice = if (state.isVoiceMode || (state.isSttEnabled && state.hardwareOptions.toolbarVoice))
+                                    ({ handleHardwareTool(HardwareToolShortcut.MICROPHONE) }) else null,
+                                titanVoiceMessage = if (state.hardwareOptions.titanRow) state.titanDictationLabel() else null,
+                                dismissVoiceMessage = { voiceRecognitionHandler.dismissVoiceNotice() },
                                 onHandwriting = if (state.hardwareOptions.toolbarHandwriting) ({ openHandwritingFromHardware() }) else null,
                                 showEmoji = state.hardwareOptions.toolbarEmoji,
                                 showClipboard = state.hardwareOptions.toolbarClipboard,
@@ -4970,17 +4974,31 @@ class XimeInputMethodService : InputMethodService(), LifecycleOwner, SavedStateR
                 }
             }
             HardwareToolShortcut.MICROPHONE -> {
-                if (uiState.value.isVoiceMode) {
-                    endVoiceSession()
-                    if (microphoneRestoreCompact) collapseScreenKeyboardToHardwareToolbar()
-                    microphoneRestoreCompact = false
-                } else if (!uiState.value.isSttEnabled) {
-                    android.widget.Toast.makeText(this, "请先在设置中启用语音输入", android.widget.Toast.LENGTH_SHORT).show()
-                } else {
-                    // 实体键盘：就在浮条上听写（浮条的麦克风亮着，说的字直接进输入框），不再弹出整个屏幕键盘挡住应用
-                    // （注音用户 11-20：Alt+H 弹出虚拟键盘、实体键盘没适配语音）。屏幕键盘开着时照旧在键盘上听写。
-                    microphoneRestoreCompact = false
-                    keyboardCallbacks?.onVoiceStickyToggle?.invoke()
+                val action = uiState.value.hardwareDictation(
+                    currentInputConnection == null || editorInputPolicy.field.blocksVoice || settingsPreviewEditor
+                ) { PermissionHelper.hasRecordAudioPermission(this) }
+                when (action) {
+                    HardwareDictation.STOP -> {
+                        endVoiceSession()
+                        if (microphoneRestoreCompact) collapseScreenKeyboardToHardwareToolbar()
+                        microphoneRestoreCompact = false
+                    }
+                    HardwareDictation.DISABLED -> android.widget.Toast.makeText(this,
+                        "请先在设置中启用语音输入", android.widget.Toast.LENGTH_SHORT).show()
+                    HardwareDictation.BLOCKED -> return
+                    HardwareDictation.REQUEST_MIC -> {
+                        // Never enter voice mode or pre-start AudioRecord until Android grants access.
+                        voiceRecognitionHandler.showVoiceNotice(MIC_PERMISSION_HINT)
+                        try {
+                            PermissionHelper.requestRecordAudioPermission(this)
+                        } catch (_: android.content.ActivityNotFoundException) {
+                            android.widget.Toast.makeText(this, MIC_PERMISSION_HINT, android.widget.Toast.LENGTH_LONG).show()
+                        }
+                    }
+                    HardwareDictation.START -> {
+                        microphoneRestoreCompact = false
+                        keyboardCallbacks?.onVoiceStickyToggle?.invoke()
+                    }
                 }
             }
         }
@@ -5167,10 +5185,14 @@ class XimeInputMethodService : InputMethodService(), LifecycleOwner, SavedStateR
             return true
         }
         val e = event ?: return super.onKeyDown(keyCode, event)
-        val binding = uiState.value.hardwareOptions.voiceBinding
-        val titanScan = VoiceShortcut.titanScan(e, uiState.value.hardwareOptions.titanDevice)
-        if (hasHardwareKeyboard && currentInputConnection != null &&
-            binding?.matches(keyCode, e.isCtrlPressed, e.isAltPressed, e.isMetaPressed, e.isShiftPressed, titanScan) == true) {
+        val options = uiState.value.hardwareOptions
+        val titanScan = VoiceShortcut.titanScan(e, options.titanDevice)
+        val voiceKey = hasHardwareKeyboard && currentInputConnection != null &&
+            options.matchesVoice(keyCode, e.isCtrlPressed, e.isAltPressed, e.isMetaPressed, e.isShiftPressed, titanScan)
+        if (VoiceShortcut.isMedia(keyCode) && (!voiceKey || !isInputViewShown ||
+                (!uiState.value.isVoiceMode && (editorInputPolicy.field.blocksVoice || !uiState.value.isSttEnabled))))
+            return super.onKeyDown(keyCode, event)
+        if (voiceKey) {
             val shortcut = hardwareLanguageShortcuts.down(keyCode, e.eventTime, e.repeatCount,
                 e.isCtrlPressed, e.isAltPressed, e.isMetaPressed, e.isShiftPressed, uiState.value.hardwareOptions, titanScan = titanScan)
             shortcut.tool?.let { handleHardwareTool(it) }
@@ -6900,7 +6922,9 @@ class XimeInputMethodService : InputMethodService(), LifecycleOwner, SavedStateR
         if (settingsPreviewEditor) return
         if (!com.kingzcheung.xime.util.PermissionHelper.takeVoiceAfterGrant(this)) return
         mainHandler.post {
-            if (!settingsPreviewEditor && !uiState.value.isVoiceMode) keyboardCallbacks?.onVoiceStickyToggle?.invoke()
+            if (!settingsPreviewEditor && !uiState.value.isVoiceMode && currentInputConnection != null &&
+                isInputViewShown && !editorInputPolicy.field.blocksVoice && PermissionHelper.hasRecordAudioPermission(this))
+                keyboardCallbacks?.onVoiceStickyToggle?.invoke()
         }
     }
 

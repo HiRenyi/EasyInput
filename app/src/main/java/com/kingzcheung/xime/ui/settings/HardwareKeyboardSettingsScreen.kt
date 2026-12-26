@@ -54,6 +54,8 @@ fun HardwareKeyboardSettingsContent(onBack: () -> Unit) {
                 HardwareKeyboardPreferences.setVoiceShortcut(context, it)
                 options = HardwareKeyboardPreferences.read(context)
             }
+            HardwareOption("Media 键听写", "保留原快捷键。输入时也可用播放/暂停、音乐或录音键开始和结束听写。系统拦截的按键无法触发。",
+                options.mediaDictation) { save("media_dictation", it) }
             Text("候选翻页", style = MaterialTheme.typography.titleMedium,
                 modifier = Modifier.settingsSearchAnchor("候选翻页", bleed = 8.dp, bleedVertical = 4.dp).fillMaxWidth())
             HardwareArrowKeysOption(options.arrowKeys) {

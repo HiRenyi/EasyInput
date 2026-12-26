@@ -6,6 +6,9 @@ import org.json.JSONObject
 
 /** Only explicitly entered terms, never the IME learning history. */
 internal object PersonalHotwords {
+    // A user can edit or clear the initial list in the online speech settings.
+    const val INITIAL_TERMS = "WireGuard\nkey\nSSH"
+
     fun allowed(url: String?): Boolean = runCatching {
         val u = URI(url ?: return false)
         u.scheme.equals("wss", true) && u.host.equals(VolcengineSpeechApi.HOST, true) &&

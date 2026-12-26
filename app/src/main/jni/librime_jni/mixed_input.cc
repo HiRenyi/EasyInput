@@ -1,5 +1,6 @@
 // 中英混输: see mixed_input.h.
 #include "mixed_input.h"
+#include "renyi_terms.h"
 #include "exact_letter_mask.h"
 
 #include <algorithm>
@@ -119,6 +120,8 @@ class Lexicon {
     ReadDict("cyime_english.dict.yaml", [&](const std::string& text, const std::string& code, int weight) {
       if (LowerOf(text) == code) weights[code] = std::max(weights[code], weight);
     });
+    // Make technical words available to the mixed pinyin search even without a model token.
+    for (const auto term : renyi::kTerms) weights[std::string(term)] = 10000;
     std::set<std::string> seen;
     auto add = [&](const std::string& text, const std::string& code, int) {
       if (text.size() < 2 || text.size() > kMaxWord || LowerOf(text) != code) return;
@@ -132,6 +135,7 @@ class Lexicon {
       Insert(code, static_cast<int>(words_.size()));
       words_.push_back(word);
     };
+    for (const auto term : renyi::kTerms) add(std::string(term), std::string(term), 10000);
     ReadDict("en_dicts/en.dict.yaml", add);
     ReadDict("en_dicts/en_ext.dict.yaml", add);
     ReadDict("cyime_english.dict.yaml", add);
@@ -516,6 +520,14 @@ class MixedTranslator : public Translator {
     const T9NgramModel* model = model_.get();
     SyncAutoAux();
 
+    if (!keys_.merged && !separated && engine_->context()->get_property("cyime_aux").empty()) {
+      auto literal = renyi::LiteralTerms(raw, LowerOf(raw));
+      if (!literal.empty()) {
+        auto term = New<MixedCandidate>(segment.start, segment.start + n, literal, 0.0, -1, false);
+        term->set_preedit(literal);
+        return term;
+      }
+    }
     if (separated) return ExplicitPieces(input, raw, segment, model);
     if (!keys_.merged && n >= 5) {
       const auto shift = input.find_last_of("ABCDEFGHIJKLMNOPQRSTUVWXYZ");
@@ -619,7 +631,10 @@ class MixedTranslator : public Translator {
           const std::string raw_word = raw.substr(at, span.first - at);
           for (int w : span.second) {
             const std::string wt = WordText(input, at, span.first, Lexicon::Get().word(w));
-            options.push_back({wt, cost, keys_.merged ? raw_word : wt});
+            // Keep a long name such as wireguard intact instead of splitting it into wire + guard.
+            const bool technical = !keys_.merged && raw_word.size() >= 5 &&
+                !renyi::LiteralTerms(raw_word, LowerOf(raw_word)).empty();
+            options.push_back({wt, technical ? cost - 5.0 : cost, keys_.merged ? raw_word : wt});
           }
           add(from, options, &beams[to]);
         }
@@ -1170,6 +1185,16 @@ class MixedOrder : public Filter {
         } else {
           place = gap > -(keys_merged_ ? kOtherKeepMerged : kOtherKeep) ? 0 : gap > -kOtherDrop ? 1 : -1;
         }
+      }
+    }
+    if (!keys_merged_ && first && first->text() != mixed->text() &&
+        mixed->end() <= engine_->context()->input().size()) {
+      const auto raw = engine_->context()->input().substr(mixed->start(), mixed->end() - mixed->start());
+      if (renyi::LiteralTerms(raw, LowerOf(raw)) == mixed->text()) {
+        head.erase(std::remove_if(head.begin(), head.end(), [&](const an<Candidate>& c) {
+          return c && c->text() == mixed->text() && c->end() == mixed->end();
+        }), head.end());
+        place = 0;
       }
     }
     if (mixed->completion() && first && place == 0) place = 1;

@@ -977,6 +977,11 @@ class VoiceRecognitionHandler(
 
     private val clearVoiceNotice = Runnable { onStateChanged(getState().copy(voiceNotice = null)) }
 
+    internal fun dismissVoiceNotice() {
+        mainHandler.removeCallbacks(clearVoiceNotice)
+        clearVoiceNotice.run()
+    }
+
     /** 键盘上的一行提示：有的手机（如 vivo）会拦下输入法的 Toast，语音出错不能悄无声息。 */
     fun showVoiceNotice(message: String) {
         mainHandler.removeCallbacks(clearVoiceNotice)

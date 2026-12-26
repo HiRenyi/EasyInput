@@ -302,7 +302,7 @@ object OnlineSpeechApi {
         return "$time  ${source.title}"
     }
 
-    fun personalHotwords(context: Context): String = prefs(context)?.getString("personal_hotwords", "").orEmpty()
+    fun personalHotwords(context: Context): String = prefs(context)?.getString("personal_hotwords", PersonalHotwords.INITIAL_TERMS).orEmpty()
 
     fun savePersonalHotwords(context: Context, value: String) {
         prefs(context)?.edit()?.putString("personal_hotwords", value)?.apply()

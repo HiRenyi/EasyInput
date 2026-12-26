@@ -18,6 +18,8 @@ data class VoiceShortcut(val key: Int, val modifiers: Int) {
         add(when (this@VoiceShortcut) {
             FUNC2 -> "下侧键（Func2）"
             FUNC1 -> "侧键（Func1）"
+            VoiceShortcut(KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE, modifiers) -> "Media 播放/暂停"
+            VoiceShortcut(KeyEvent.KEYCODE_MUSIC, modifiers) -> "Media 音乐"
             else -> KeyEvent.keyCodeToString(key).removePrefix("KEYCODE_")
         })
     }.joinToString(" + ")
@@ -50,8 +52,12 @@ data class VoiceShortcut(val key: Int, val modifiers: Int) {
         private fun mask(ctrl: Boolean, alt: Boolean, meta: Boolean, shift: Boolean) =
             (if (ctrl) 1 else 0) + (if (alt) 2 else 0) + (if (meta) 4 else 0) + (if (shift) 8 else 0)
 
+        fun isMedia(key: Int) = key == KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE ||
+            key == KeyEvent.KEYCODE_MEDIA_PLAY || key == KeyEvent.KEYCODE_MEDIA_PAUSE ||
+            key == KeyEvent.KEYCODE_MUSIC || key == KeyEvent.KEYCODE_MEDIA_RECORD
+
         fun of(key: Int, ctrl: Boolean, alt: Boolean, meta: Boolean, shift: Boolean): VoiceShortcut? {
-            val dedicated = key == KeyEvent.KEYCODE_SYM || key == KeyEvent.KEYCODE_CAMERA ||
+            val dedicated = isMedia(key) || key == KeyEvent.KEYCODE_SYM || key == KeyEvent.KEYCODE_CAMERA ||
                 key == KeyEvent.KEYCODE_SEARCH || key == KeyEvent.KEYCODE_VOICE_ASSIST ||
                 key in KeyEvent.KEYCODE_F1..KeyEvent.KEYCODE_F12 ||
                 key in KeyEvent.KEYCODE_PROG_RED..KeyEvent.KEYCODE_PROG_BLUE ||
@@ -75,3 +81,9 @@ data class VoiceShortcut(val key: Int, val modifiers: Int) {
 internal val HardwareKeyboardOptions.voiceBinding: VoiceShortcut?
     get() = if (titanDevice && (voiceShortcut == null || voiceShortcut == VoiceShortcut(KeyEvent.KEYCODE_SYM, 0)))
         VoiceShortcut.FUNC2 else voiceShortcut
+
+/** Only handle key events Android sends to the active editor. No global media session. */
+internal fun HardwareKeyboardOptions.matchesVoice(code: Int, ctrl: Boolean, alt: Boolean,
+    meta: Boolean, shift: Boolean, titanScan: Int): Boolean =
+    voiceBinding?.matches(code, ctrl, alt, meta, shift, titanScan) == true ||
+        (mediaDictation && !ctrl && !alt && !meta && !shift && VoiceShortcut.isMedia(code))

@@ -421,6 +421,16 @@ class VoiceRecognitionHandlerFinishTest {
         onState(RecognitionState.LISTENING)
     }
 
+    @Test fun titanDictationKeepsEnglishWordsWhenChinesePartialIsRevised() {
+        startToolbar()
+        onPartial("配置WireGuard")
+        onPartial("配置WireGuard key和SSH")
+        handler.finishRecognition()
+        onResult("配置WireGuard key和SSH连接")
+        assertEquals("配置WireGuard key和SSH连接", editor.toString())
+        assertEquals(1, voiceCompleteCount)
+    }
+
     @Test fun `toolbar stop immediately releases button while late final remains accepted`() {
         startToolbar(); onPartial("你好")
         handler.finishRecognition()

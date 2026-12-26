@@ -43,6 +43,7 @@ data class HardwareKeyboardOptions(
     val toolbarSettings: Boolean = com.kingzcheung.xime.ui.keyboard.HardwareToolbarButton.SETTINGS.defaultOn,
     /** 工具栏自定义快捷符号列表：展开时每个符号作为一个按钮，点按直接上屏（成对括号自动居中光标）。 */
     val toolbarSymbols: List<String> = emptyList(),
+    val mediaDictation: Boolean = false,
     val voiceShortcut: VoiceShortcut? = null,
     val titanStrokes: Boolean = true,
     val titanDevice: Boolean = false,
@@ -153,6 +154,7 @@ object HardwareKeyboardPreferences {
             gamePassthrough = p.getBoolean(PREFIX + "game_passthrough", false),
             toolShortcuts = p.getBoolean(PREFIX + "tool_shortcuts", true),
             lockPosition = p.getBoolean(PREFIX + "lock_position", false),
+            mediaDictation = p.getBoolean(PREFIX + "media_dictation", false),
             voiceShortcut = VoiceShortcut.decode(p.getString(PREFIX + "voice_shortcut", null)),
             titanStrokes = p.getBoolean(PREFIX + "titan_strokes", true),
             titanDevice = titanDevice,
@@ -316,7 +318,7 @@ object HardwareKeyboardPreferences {
     }
 
     fun set(context: Context, key: String, enabled: Boolean) {
-        require(key in setOf("titan_row", "titan_strokes", "ctrl_space", "shift_tap", "follow_cursor", "avoid_editor", "dock_edge",
+        require(key in setOf("media_dictation", "titan_row", "titan_strokes", "ctrl_space", "shift_tap", "follow_cursor", "avoid_editor", "dock_edge",
             "page_minus_equals", "page_brackets", "page_comma_period", "bottom_bar", "association_in_window",
             "game_passthrough", "tool_shortcuts", "lock_position",
             "toolbar_punctuation", "toolbar_symbols_collapsed", "toolbar_expanded",
