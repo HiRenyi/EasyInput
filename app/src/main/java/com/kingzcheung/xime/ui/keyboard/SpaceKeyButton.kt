@@ -472,8 +472,8 @@ fun SpaceKeyButton(
                         voiceLocked && !voiceHoldStarted -> "点按结束"
                         showVoiceLockArmed -> "松手锁定"
                         showVoiceCancel && voiceCancelArmed -> "松手取消"
-                        showVoiceCancel -> "上滑取消"
-                        else -> "正在听…"
+                        showVoiceCancel -> com.kingzcheung.xime.speech.RenyiVoiceIndicator.label.value + " ↑取消"
+                        else -> com.kingzcheung.xime.speech.RenyiVoiceIndicator.label.value
                     }, color = color,
                         fontSize = hintSize.sp, lineHeight = (hintSize * 1.2f).sp, maxLines = 1, softWrap = false,
                         fontFamily = AppFonts.keyFontFamily,

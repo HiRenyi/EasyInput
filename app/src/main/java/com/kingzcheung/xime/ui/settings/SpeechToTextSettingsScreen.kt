@@ -488,8 +488,18 @@ internal fun OnlineSpeechApiSection(onUseLocalChanged: (Boolean) -> Unit = {}) {
     }
     // 火山引擎(豆包)：密钥一栏是 API Key 或 Access Token，模型一栏是资源 ID，旧版鉴权多一栏 App ID。
     val volcengine = com.kingzcheung.xime.speech.VolcengineSpeechApi.isVolcengine(baseUrl)
+    val voiceImport = androidx.activity.compose.rememberLauncherForActivityResult(
+        androidx.activity.result.contract.ActivityResultContracts.OpenDocument()
+    ) { uri ->
+        if (uri != null) {
+            context.startActivity(android.content.Intent(context,
+                com.kingzcheung.xime.speech.RenyiVoiceSetup::class.java).setData(uri)
+                .addFlags(android.content.Intent.FLAG_GRANT_READ_URI_PERMISSION))
+        }
+    }
     SettingsSection(title = "在线语音") {
         Column(Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            TextButton(onClick = { voiceImport.launch(arrayOf("*/*")) }) { Text("从 Termux 导入火山配置") }
             Box {
                 androidx.compose.material3.OutlinedButton(onClick = { menu = true }, enabled = !testing) {
                     Text(if (custom) "自定义接口" else api.presets.firstOrNull { it.url == baseUrl }?.name ?: "自定义接口")
@@ -519,6 +529,11 @@ internal fun OnlineSpeechApiSection(onUseLocalChanged: (Boolean) -> Unit = {}) {
             if (expanded) androidx.compose.material3.OutlinedTextField(value = model, onValueChange = { model = it; save() },
                 label = { Text(if (volcengine) "资源 ID" else "模型") }, singleLine = true,
                 modifier = Modifier.fillMaxWidth().testTag("speech-api-model"))
+            if (baseUrl == com.kingzcheung.xime.speech.RenyiVoiceVault.URL && apiKey.isBlank()) {
+                if (com.kingzcheung.xime.speech.RenyiVoiceVault.exists(context)) {
+                    Text("火山密钥已受本机保护。上方密钥框留空即可使用。")
+                }
+            }
             if (com.kingzcheung.xime.speech.PersonalHotwords.allowed(baseUrl)) {
                 var personal by remember { mutableStateOf(api.personalHotwords(context)) }
                 var preview by remember { mutableStateOf<String?>(null) }

@@ -85,6 +85,10 @@
         </receiver>
         <!-- 同拍照识字：自己单独一个任务。原来落进设置那个任务，从键盘添加图片会把设置带到前台，
              选完图停在设置，不回当前输入框。 -->
+        <activity android:name="com.kingzcheung.xime.speech.RenyiVoiceSetup"
+            android:exported="true" android:excludeFromRecents="true"
+            android:theme="@android:style/Theme.Material.Dialog.NoActionBar" />
+
         <activity android:name="com.kingzcheung.xime.clipboard.ImageAccessActivity"
             android:exported="false" android:excludeFromRecents="true" android:taskAffinity=""
             android:theme="@android:style/Theme.Translucent.NoTitleBar" />
@@ -445,7 +449,7 @@
             android:name="com.kingzcheung.xime.service.XimeInputMethodService"
             android:directBootAware="true"
             android:exported="true"
-            android:label="CyIME"
+            android:label="@string/app_name"
             android:permission="android.permission.BIND_INPUT_METHOD">
             <intent-filter>
                 <action android:name="android.view.InputMethod" />

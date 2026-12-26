@@ -108,7 +108,32 @@ object OnlineSpeechApi {
             ?.remove(KEY_STATUS)?.apply()
     }
 
-    fun isConfigured(context: Context): Boolean = config(context).apiKey.isNotBlank()
+    // UI/backup code sees only the endpoint, never the device-bound credential.
+    fun isConfigured(context: Context): Boolean {
+        val c = config(context)
+        return c.apiKey.isNotBlank() || (RenyiVoiceVault.accepts(c) && RenyiVoiceVault.exists(context))
+    }
+
+    private fun runtimeConfig(context: Context): Config {
+        val c = config(context)
+        if (!RenyiVoiceVault.accepts(c)) return c
+        return c.copy(apiKey = RenyiVoiceVault.read(context).orEmpty())
+    }
+
+    fun provision(context: Context, secret: String): Boolean {
+        require(secret.length in 10..500 && secret.all { it in '!'..'~' })
+        val c = Config(RenyiVoiceVault.URL, "", VolcengineSpeechApi.DEFAULT_STREAM_RESOURCE)
+        // Test only synthetic silence. Do not overwrite working settings on failure.
+        VolcengineSpeechApi.transcribe(client, c.baseUrl, "", secret, c.model,
+            ByteArray(SAMPLE_RATE * 2), ::httpError)
+        RenyiVoiceVault.write(context, secret)
+        check(RenyiVoiceVault.read(context) == secret)
+        save(context, c)
+        prefs(context)?.edit()?.putString(KEY_STATUS, "可用（火山双向流式 · 已验证）")?.apply()
+        SettingsPreferences.setSttOnlinePluginId(context, BUILTIN_ID)
+        SettingsPreferences.setSttUseLocal(context, false)
+        return isActive(context)
+    }
 
     /** 选了内置在线语音（「优先使用在线语音」打开时存的就是它）。 */
     fun isSelected(context: Context): Boolean = SettingsPreferences.getSttOnlinePluginId(context) == BUILTIN_ID
@@ -227,7 +252,7 @@ object OnlineSpeechApi {
 
     /** [pcm] 为 16 kHz 单声道 16 位小端 PCM。在后台线程调用。 */
     fun transcribe(context: Context, pcm: ByteArray, language: InputLanguage): Result<String> = runCatching {
-        val config = config(context)
+        val config = runtimeConfig(context)
         require(config.apiKey.isNotBlank()) { "未填写密钥" }
         // 请求头只能是英文字符；密钥里混进中文或符号时 OkHttp 会把整个密钥写进报错，这里先拦下。
         require(config.apiKey.all { it in '!'..'~' }) { "密钥里有多余的文字，请重新粘贴密钥" }
@@ -270,7 +295,7 @@ object OnlineSpeechApi {
     }
 
     internal fun liveSession(context: Context, onPartial: (String) -> Unit): VolcengineSpeechApi.LiveSession? {
-        val config = config(context)
+        val config = runtimeConfig(context)
         if (config.bodyTemplate.isNotBlank() || config.apiKey.isBlank() || !config.apiKey.all { it in '!'..'~' } || !VolcengineSpeechApi.isLive(config.baseUrl)) return null
         return VolcengineSpeechApi.LiveSession(client, config.baseUrl, config.appId, config.apiKey, config.model, ::httpError, personalHotwords(context), onPartial)
     }
@@ -443,7 +468,13 @@ class OnlineApiAsrBackend(
         this.language = language
         audio.reset()
         live?.cancel()
-        live = OnlineSpeechApi.liveSession(context) { text -> onPartial?.invoke(text) }
+        val official = PersonalHotwords.allowed(OnlineSpeechApi.config(context).baseUrl)
+        RenyiVoiceIndicator.label.value = if (official) "火山连接中" else "在线语音"
+        live = OnlineSpeechApi.liveSession(context) { text ->
+            if (official) RenyiVoiceIndicator.label.value = "火山实时"
+            onPartial?.invoke(text)
+        }
+        if (live == null) RenyiVoiceIndicator.label.value = "在线整段"
         onState?.invoke(RecognitionState.LISTENING)
         return true
     }
@@ -464,6 +495,7 @@ class OnlineApiAsrBackend(
         (session?.let { runCatching { it.finish() } } ?: OnlineSpeechApi.transcribe(context, pcm, language))
             .onSuccess { keepsPunctuation = true; onResult?.invoke(it); onState?.invoke(RecognitionState.IDLE) }
             .onFailure { error ->
+                RenyiVoiceIndicator.label.value = "本地补识别"
                 val localText = recognizeLocally(pcm)
                 val preview = session?.latestTranscript.orEmpty()
                 if (localText != null || preview.isNotBlank()) {

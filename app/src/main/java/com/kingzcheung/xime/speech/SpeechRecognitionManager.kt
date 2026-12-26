@@ -679,6 +679,7 @@ class SpeechRecognitionManager(
                 attempted = true
                 backendOperationStartedAt = System.nanoTime()
                 // The later failure line replaces the backend's toast/notice, so it must carry the backend's reason.
+                RenyiVoiceIndicator.label.value = if (currentBackend.isLocalBackend) "本地识别" else "在线语音"
                 if (!currentBackend.start(language)) throw SpeechStartFailure(callbacks.reportedError ?: SpeechStartProblems.UNKNOWN)
                 backendOperationStartedAt = 0L
                 FileLogger.i(TAG, "ASR backend ready session=$session elapsedMs=${TimeUnit.NANOSECONDS.toMillis(System.nanoTime() - requestedAt)}")
