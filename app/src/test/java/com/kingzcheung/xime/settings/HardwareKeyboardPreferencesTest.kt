@@ -49,6 +49,20 @@ class HardwareKeyboardPreferencesTest {
         assertEquals(HardwareToolbarEdge.TOP, HardwareKeyboardPreferences.read(context).fixedEdge)
     }
 
+    @Test fun titanUsesItsOwnBottomCandidatesAndRemembersAnExplicitOverride() {
+        HardwareKeyboardPreferences.setCandidateMode(context, HardwareCandidateMode.FREE_FLOAT)
+        HardwareKeyboardPreferences.set(context, "titan_row", true)
+        val titan = HardwareKeyboardPreferences.read(context)
+        assertEquals(HardwareCandidateMode.FIXED_BOTTOM, titan.candidateMode)
+        assertTrue(titan.bottomBar)
+        assertFalse(titan.followCursor)
+        HardwareKeyboardPreferences.setCandidateMode(context, HardwareCandidateMode.FOLLOW_CURSOR)
+        assertTrue(HardwareKeyboardPreferences.read(context).followCursor)
+        HardwareKeyboardPreferences.set(context, "titan_row", false)
+        assertEquals(HardwareCandidateMode.FREE_FLOAT, HardwareKeyboardPreferences.read(context).candidateMode)
+        assertFalse(HardwareKeyboardPreferences.read(context).bottomBar)
+    }
+
     @Test fun passthroughAppsAreEmptyByDefaultAndToggle() {
         // #265：默认没有单独直通的应用。
         assertEquals(emptySet<String>(), HardwareKeyboardPreferences.read(context).passthroughApps)

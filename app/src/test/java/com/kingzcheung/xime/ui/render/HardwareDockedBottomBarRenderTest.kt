@@ -6,6 +6,15 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.ui.layout.boundsInWindow
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.Alignment
+import com.kingzcheung.xime.ui.keyboard.HardwareKeyboardCandidateBar
+import com.kingzcheung.xime.service.titanDockTopPx
+import com.kingzcheung.xime.settings.HardwareCandidateMode
 import androidx.compose.foundation.layout.width
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
@@ -119,6 +128,97 @@ class HardwareDockedBottomBarRenderTest {
         capture.performKeyInput { pressKey(Key(android.view.KeyEvent.KEYCODE_SYM)) }
         rule.onNodeWithTag("voice-save").performClick()
         rule.runOnIdle { assertEquals(android.view.KeyEvent.KEYCODE_SYM, recorded?.key) }
+    }
+
+    @Test fun titanDockKeepsEditorAboveNumbersStrokesPreeditAndExpandedGrid() {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        com.kingzcheung.xime.ui.keyboard.AppFonts.initialize(context as android.app.Application)
+        KeyboardThemes.initFromConfig(context)
+        val palette = resolveKeyboardPalette("pure_black", true)
+        var composing by mutableStateOf(false)
+        var showLabel by mutableStateOf(true)
+        var toolbar by mutableStateOf<android.graphics.Rect?>(null)
+        var card by mutableStateOf<android.graphics.Rect?>(null)
+        var label by mutableStateOf<android.graphics.Rect?>(null)
+        var frame by mutableStateOf(androidx.compose.ui.geometry.Rect.Zero)
+        val words = listOf("时间", "实践", "事件", "视见", "试件", "时", "十", "事", "是", "识", "诗", "使", "式", "师")
+        rule.setContent {
+            val density = LocalDensity.current
+            val nav = 48.dp
+            Box(Modifier.width(384.dp).height(480.dp).background(Color(0xFF18202A))
+                .onGloballyPositioned { frame = it.boundsInWindow() }) {
+                val bottom = frame.bottom.toInt()
+                val top = titanDockTopPx(bottom, with(density) { nav.roundToPx() }, density.density,
+                    true, true, toolbar?.top, card?.top, label?.top)
+                Box(Modifier.align(Alignment.BottomCenter).padding(bottom = with(density) { (bottom-top).toDp() })) {
+                    Box(Modifier.width(360.dp).height(48.dp).background(Color.White).testTag("test-editor"),
+                        contentAlignment = Alignment.CenterStart) {
+                        androidx.compose.material3.Text("  输入框里的文字", color = Color.Black)
+                    }
+                }
+                Box(Modifier.fillMaxSize().padding(bottom = nav)) {
+                    CompositionLocalProvider(LocalKeyboardPalette provides palette,
+                        LocalKeyboardInputPreferences provides KeyboardInputPreferences()) {
+                        HardwareKeyboardCandidateBar(
+                            inputSessionId = 1L, inputText = if (composing) "shijian" else "",
+                            preeditText = if (composing) "shi jian" else "",
+                            auxCodeLabel = if (composing && showLabel) "逐字 丨·丶" else "",
+                            showPreedit = showLabel, candidates = if (composing) words.take(5) else emptyList(),
+                            gridCandidates = words, hasNextPage = false, hasPrevPage = false,
+                            cursorAnchor = null, highlightIndex = 0, cardBackgroundColor = palette.background,
+                            candidateTextColor = palette.candidateText, activeColor = palette.accent,
+                            candidateMode = HardwareCandidateMode.FIXED_BOTTOM, fullWidthBottomBar = true,
+                            titanDock = true, avoidBoundsInWindow = toolbar, onBoundsChanged = { card = it },
+                            onPreeditBoundsChanged = { label = it },
+                        )
+                        HardwareKeyboardToolbar(
+                            onShowKeyboard = {}, onEmoji = {}, onClipboard = {}, onSwitchLanguage = {},
+                            backgroundColor = palette.background, contentColor = palette.candidateText,
+                            onBoundsChanged = { toolbar = it }, position = HardwareToolbarPosition(.5f, 1f),
+                            onPositionChange = {}, positionLocked = true, titanRow = true,
+                            onTitanStroke = if (composing) ({ _ -> }) else null, onTitanUndo = {},
+                            customSymbols = com.kingzcheung.xime.settings.HardwareKeyboardPreferences.titanKeys,
+                        )
+                    }
+                }
+            }
+        }
+        fun box(tag: String) = rule.onNodeWithTag(tag).assertIsDisplayed().fetchSemanticsNode().boundsInRoot
+        fun checkStack(vararg tags: String) {
+            rule.waitForIdle()
+            val boxes = (listOf("test-editor") + tags + "hardware-keyboard-toolbar").map { box(it) }
+            boxes.zipWithNext().forEach { (above, below) ->
+                assertTrue("overlap $above vs $below", above.bottom <= below.top + 1f)
+                assertTrue("gap $above vs $below", below.top - above.bottom <= 18f)
+            }
+        }
+        fun shot(name: String) {
+            System.getenv("CYIME_RENDER_OUT")?.let { dir ->
+                val root = rule.activity.window.decorView
+                val bitmap = Bitmap.createBitmap(root.width, root.height, Bitmap.Config.ARGB_8888)
+                rule.runOnIdle { root.draw(android.graphics.Canvas(bitmap)) }
+                val crop = Bitmap.createBitmap(bitmap, frame.left.toInt(), frame.bottom.toInt() - 780, frame.width.toInt(), 780)
+                File(dir, "titan-$name.png").outputStream().use { crop.compress(Bitmap.CompressFormat.PNG, 100, it) }
+            }
+        }
+        checkStack()
+        val initial = box("test-editor").bottom
+        shot("idle")
+        rule.runOnIdle { composing = true }
+        checkStack("hardware-preedit-card", "hardware-candidate-card")
+        assertTrue(box("test-editor").bottom < initial)
+        shot("composing")
+        rule.onNodeWithTag("titan-digits").performClick()
+        checkStack("hardware-preedit-card", "hardware-candidate-card")
+        rule.onNodeWithTag("hardware-candidate-expand").performClick()
+        rule.onNodeWithTag("hardware-candidate-grid").assertIsDisplayed()
+        checkStack("hardware-preedit-card", "hardware-candidate-card")
+        rule.onNodeWithTag("hardware-candidate-collapse").performClick()
+        rule.runOnIdle { showLabel = false }
+        checkStack("hardware-candidate-card")
+        rule.runOnIdle { composing = false }
+        checkStack()
+        assertEquals(initial, box("test-editor").bottom, 1f)
     }
 
     @Test fun titanNumericStripIsOneRowAndCommitsEveryKey() {

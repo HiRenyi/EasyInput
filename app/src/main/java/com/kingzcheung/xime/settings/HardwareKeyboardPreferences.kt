@@ -132,7 +132,10 @@ object HardwareKeyboardPreferences {
         val titanRow = p.getBoolean(PREFIX + "titan_row", android.os.Build.MODEL.orEmpty().contains("titan", ignoreCase = true))
         val followCursor = p.getBoolean(PREFIX + "follow_cursor", true)
         val storedMode = HardwareCandidateMode.fromKey(p.getString(PREFIX + CANDIDATE_MODE, null))
-        val candidateMode = storedMode ?: if (followCursor) HardwareCandidateMode.FOLLOW_CURSOR else HardwareCandidateMode.FREE_FLOAT
+        // Titan 的候选默认贴着数字行，独立记忆选择，关掉数字行后恢复原来的浮窗位置。
+        val candidateMode = if (titanRow)
+            HardwareCandidateMode.fromKey(p.getString(PREFIX + TITAN_CANDIDATE_MODE, null)) ?: HardwareCandidateMode.FIXED_BOTTOM
+        else storedMode ?: if (followCursor) HardwareCandidateMode.FOLLOW_CURSOR else HardwareCandidateMode.FREE_FLOAT
         return HardwareKeyboardOptions(
             ctrlSpace = p.getBoolean(PREFIX + "ctrl_space", true),
             shiftTap = p.getBoolean(PREFIX + "shift_tap", true),
@@ -142,7 +145,7 @@ object HardwareKeyboardPreferences {
             pageMinusEquals = p.getBoolean(PREFIX + "page_minus_equals", true),
             pageBrackets = p.getBoolean(PREFIX + "page_brackets", true),
             pageCommaPeriod = p.getBoolean(PREFIX + "page_comma_period", true),
-            bottomBar = p.getBoolean(PREFIX + "bottom_bar", false),
+            bottomBar = p.getBoolean(PREFIX + "bottom_bar", titanRow),
             associationInWindow = p.getBoolean(PREFIX + "association_in_window", true),
             gamePassthrough = p.getBoolean(PREFIX + "game_passthrough", false),
             toolShortcuts = p.getBoolean(PREFIX + "tool_shortcuts", true),
@@ -205,6 +208,7 @@ object HardwareKeyboardPreferences {
      */
     private const val TOOLBAR_POSITION = "hardware_toolbar_position"
     private const val CANDIDATE_POSITION = "hardware_candidate_position"
+    private const val TITAN_CANDIDATE_MODE = "titan_candidate_mode"
     private const val CANDIDATE_MODE = "candidate_mode"
     fun toolbarPosition(context: Context): Pair<Float, Float>? {
         val raw = SettingsPreferences.getPrefsPublic(context).getString(TOOLBAR_POSITION, null) ?: return null
@@ -235,7 +239,9 @@ object HardwareKeyboardPreferences {
     }
     fun setCandidateMode(context: Context, mode: HardwareCandidateMode) {
         val editor = SettingsPreferences.getPrefsPublic(context).edit()
-        if (mode == HardwareCandidateMode.FOLLOW_CURSOR) {
+        if (read(context).titanRow) {
+            editor.putString(PREFIX + TITAN_CANDIDATE_MODE, mode.key)
+        } else if (mode == HardwareCandidateMode.FOLLOW_CURSOR) {
             editor.remove(PREFIX + CANDIDATE_MODE)
             editor.remove(PREFIX + "follow_cursor")
         } else {

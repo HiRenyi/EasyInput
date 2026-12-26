@@ -99,7 +99,7 @@ fun HardwareKeyboardSettingsContent(onBack: () -> Unit) {
                 lockMessage = screenKeyboardNote) {
                 save("show_toolbar", it)
             }
-            HardwareOption("Titan 数字符号行", "空闲时在底部显示 1–0 和 - /，也可以自定义符号。",
+            HardwareOption("Titan 数字符号行", "底部显示 1–0 和 - /，可自定义符号。输入框会随底栏上移，候选默认固定在底栏上方。",
                 options.titanRow, lockMessage = hiddenNote) { save("titan_row", it) }
             if (options.titanRow) HardwareOption("逐字首笔筛选", "中文组词时，点按或在数字行上划出每个字的首笔。划完一轮再补第二笔，退格撤销。",
                 options.titanStrokes, lockMessage = hiddenNote) { save("titan_strokes", it) }
@@ -176,7 +176,7 @@ private fun CandidateWindowModeOption(
 ) {
     val detail = when (selected) {
         HardwareCandidateMode.FOLLOW_CURSOR -> "显示在当前输入位置附近；光标信息缺失时回到候选窗记忆位置，也可直接拖动调节"
-        HardwareCandidateMode.FIXED_BOTTOM -> "始终显示在屏幕底部，不受工具栏位置影响"
+        HardwareCandidateMode.FIXED_BOTTOM -> "固定在底部。Titan 模式下排在数字或笔画行上方，并为输入框留出空间。"
         HardwareCandidateMode.FREE_FLOAT -> "自由拖动候选窗口并独立记忆位置，不受工具栏位置影响"
         HardwareCandidateMode.FIXED_TOP -> "始终显示在屏幕顶部，不受工具栏位置影响"
     }

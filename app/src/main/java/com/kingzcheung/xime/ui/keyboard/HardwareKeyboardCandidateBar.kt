@@ -134,6 +134,8 @@ internal fun HardwareKeyboardCandidateBar(
     onFloatingPositionChange: ((HardwareToolbarPosition) -> Unit)? = null,
     /** [candidateMode] 为 [FIXED_BOTTOM] 时是否铺满整屏宽度（「底部候选」通栏）。 */
     fullWidthBottomBar: Boolean = false,
+    /** Titan 贴底模式下，拼音和候选整组贴在固定工具栏上方。 */
+    titanDock: Boolean = false,
     /** 触屏长按或鼠标右键点击某个候选：弹出固定/拆词/忘记菜单。 */
     onCandidateLongPress: ((Int) -> Unit)? = null,
     /** 候选窗内联忘记/即时组句反馈文案（3 秒自动收起）。 */
@@ -413,7 +415,13 @@ internal fun HardwareKeyboardCandidateBar(
             androidx.compose.animation.core.tween(HARDWARE_OVERLAP_FADE_MS), label = "hardware-card-overlap")
         // This group has no painted background or pointer handler unless dragged. Each visible surface reports
         // its own touch region, leaving the gap and the rest of the editor usable.
-        Column(Modifier.absoluteOffset { IntOffset(x, y) }
+        // 展开网格、切换拼音标签都用当前帧的高度，不等下一帧的 cardSize。
+        val anchor = if (titanDock && candidateMode == com.kingzcheung.xime.settings.HardwareCandidateMode.FIXED_BOTTOM) {
+            val occupied = toolbarExclusion?.let { with(density) { (constraints.maxHeight - it.top).toDp() } }
+                ?: TITAN_DOCK_DP.dp
+            Modifier.align(Alignment.BottomCenter).padding(bottom = (occupied + 4.dp).coerceIn(0.dp, safeHostHeight))
+        } else Modifier.absoluteOffset { IntOffset(x, y) }
+        Column(anchor
             .graphicsLayer { alpha = overlapAlpha }.widthIn(max = maxCardWidth)
             .heightIn(max = maxCardHeight).onSizeChanged { cardSize = it }
             .then(if (!canDragCandidate) Modifier else Modifier.pointerInput(fullBottomStrip) {

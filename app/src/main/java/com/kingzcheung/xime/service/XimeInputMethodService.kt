@@ -3654,6 +3654,7 @@ class XimeInputMethodService : InputMethodService(), LifecycleOwner, SavedStateR
                                     candidateMode = candidateMode,
                                     floatingPosition = candidateFloatPos,
                                     onFloatingPositionChange = (::moveHardwareCandidateWindow).takeUnless { hardwareExample },
+                                    titanDock = state.hardwareOptions.titanRow && showToolbar,
                                     fullWidthBottomBar = fullBottomCandidateStrip,
                                     forgetNotice = state.forgetUndoMessage,
                                     onUndoForget = callbacks.onUndoForget.takeIf { CandidateForgetUndo.canUndo.value },
@@ -8006,7 +8007,15 @@ class XimeInputMethodService : InputMethodService(), LifecycleOwner, SavedStateR
                     state.hardwareOptions.candidateMode == com.kingzcheung.xime.settings.HardwareCandidateMode.FIXED_BOTTOM &&
                     height - it.bottom <= (24 * resources.displayMetrics.density).roundToInt()
             }?.top ?: height
-            val liveReserve = minOf(toolbarReserve, candidateBottomReserve)
+            val options = state.hardwareOptions
+            val liveReserve = if (state.isCompact && options.titanRow && !settingsPreviewEditor) {
+                titanDockTopPx(height, bottomInsetPxState.value, resources.displayMetrics.density,
+                    showToolbar = options.showToolbar,
+                    fixedCandidates = options.candidateMode == com.kingzcheung.xime.settings.HardwareCandidateMode.FIXED_BOTTOM,
+                    toolbarTop = hardwareToolbarBounds.value?.top,
+                    candidateTop = hardwareCandidateBounds?.top,
+                    preeditTop = hardwarePreeditBounds?.top)
+            } else minOf(toolbarReserve, candidateBottomReserve)
             val bottomReserve = if (state.voiceCollapsed && voicePillMoving) voicePillReserveTop ?: liveReserve
                 else liveReserve.also { voicePillReserveTop = if (state.voiceCollapsed) it else null }
             outInsets.contentTopInsets = bottomReserve.coerceIn(0, height)

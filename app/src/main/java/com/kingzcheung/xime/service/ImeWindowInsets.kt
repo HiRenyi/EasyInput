@@ -418,6 +418,20 @@ internal fun remainingBottomInsetPx(requested: Int, gap: Int, reported: Int): In
     return (requested - reserved).coerceAtLeast(0)
 }
 
+/**
+ * 固定底栏的各个顶边都在 IME 窗口坐标中，已包含导航区和控件间距。不能按“距底多少”
+ * 猜测是否浮动，也不能再把几个高度相加。首次布局前按底栏尺寸预留一行。
+ */
+internal fun titanDockTopPx(windowHeight: Int, bottomSpacePx: Int, density: Float,
+    showToolbar: Boolean, fixedCandidates: Boolean, toolbarTop: Int?, candidateTop: Int?, preeditTop: Int?): Int {
+    val height = windowHeight.coerceAtLeast(0)
+    val firstFrame = (height - bottomSpacePx.coerceAtLeast(0) -
+        (com.kingzcheung.xime.ui.keyboard.TITAN_DOCK_DP * density).roundToInt()).coerceAtLeast(0)
+    val top = if (showToolbar) toolbarTop?.takeIf { it in 0 until height } ?: firstFrame else height
+    if (!fixedCandidates) return top
+    return minOf(top, candidateTop ?: height, preeditTop ?: height).coerceIn(0, height)
+}
+
 /** 切屏后容器可能还多出一截。只有实测卡片的高度和底边都属于当前布局，才按卡片顶边避让。 */
 internal fun fixedKeyboardTopPx(hostTop: Int, hostHeight: Int, targetHeight: Int, windowHeight: Int,
     card: android.graphics.Rect?, cardHeight: Int, bottomSpace: Int): Int {
