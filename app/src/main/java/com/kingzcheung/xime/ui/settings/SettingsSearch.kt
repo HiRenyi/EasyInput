@@ -350,6 +350,7 @@ internal val SettingsSearchIndex: List<SettingsSearchEntry> = run {
         SettingsSearchEntry("展开工具栏", hardware, SettingsRoutes.HardwareKeyboard, "展开 收起 折叠 变短 紧凑 短胶囊 浮窗 浮条 工具栏 工具条 ⋯", section = "工具栏按钮"),
         SettingsSearchEntry("中英文标点", hardware, SettingsRoutes.HardwareKeyboard, "标点 全角 半角 中文标点 英文标点 °， ., 句号 逗号 工具栏 浮窗 按钮", section = "工具栏按钮"),
         SettingsSearchEntry("设置按钮", hardware, SettingsRoutes.HardwareKeyboard, "设置 齿轮 快捷入口 工具栏 浮窗 按钮", section = "工具栏按钮"),
+        SettingsSearchEntry("Titan 数字符号行", hardware, SettingsRoutes.HardwareKeyboard, "实体键盘 数字 数字行", anchor = null),
         SettingsSearchEntry("自定义符号", hardware, SettingsRoutes.HardwareKeyboard, "自定义 符号 快捷符号 标点 括号 引号 顿号 浮窗 浮条 工具栏 显示符号", section = "工具栏按钮"),
         SettingsSearchEntry("收起时保留自定义符号", hardware, SettingsRoutes.HardwareKeyboard, "收起 折叠 常驻 保留 自定义符号 快捷符号 浮窗 工具栏", section = "工具栏按钮"),
         SettingsSearchEntry("鼠标侧键", hardware, SettingsRoutes.HardwareKeyboard, "鼠标 侧键 后退键 前进键 返回 退格 删除 上屏 空格 滚轮 右键 长按 外接鼠标 蓝牙鼠标 otg"),
@@ -475,6 +476,7 @@ internal val SettingsSearchIndex: List<SettingsSearchEntry> = run {
         SettingsSearchEntry("自动加标点", speech, SettingsRoutes.SpeechToText, "标点 逗号 句号 问号 感叹号 顿号 分号 自动标点 去掉标点 不加标点 部分标点 只要逗号 不要句号 末尾标点 句末标点 最后不带标点 空格 在线接口 语音", section = "语音标点"),
         SettingsSearchEntry("停顿处加空格", speech, SettingsRoutes.SpeechToText, "空格 不加空格 去掉空格 没有空格 不要空格 停顿 断句 中文空格 语音", section = "语音标点"),
         SettingsSearchEntry("数字转阿拉伯数字", speech, SettingsRoutes.SpeechToText, "数字 阿拉伯数字 中文数字 大写数字 小写数字 ITN 金额 年份 电话 百分比 小数 时间 语音", section = "数字"),
+        SettingsSearchEntry("火山个人热词", speech, SettingsRoutes.SpeechToText, "豆包 火山引擎 热词 词库", section = "在线语音"),
         SettingsSearchEntry("语音纠错", speech, SettingsRoutes.SpeechToText, "纠错 错词 正词 替换 同音字 识别错 认错 改词 映射 纠错词库 语音", section = "纠错"),
         // 字幕是插件（11-05）：设置在字幕插件那一页；没装时搜索结果换成去插件市场（[withCaptionPluginState]）。
         SettingsSearchEntry("字幕", captionPage, CAPTION_PLUGIN_TARGET, "字幕 听障 老人 对话 实时字幕 插件"),

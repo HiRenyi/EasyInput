@@ -39,6 +39,16 @@ class HardwareKeyboardPreferencesTest {
         }
     }
 
+    @Test fun titanStripIsReversibleAndUsesAllTwelveKeys() {
+        HardwareKeyboardPreferences.setFixedEdge(context, HardwareToolbarEdge.TOP)
+        HardwareKeyboardPreferences.set(context, "titan_row", true)
+        assertTrue(HardwareKeyboardPreferences.read(context).titanRow)
+        assertEquals(HardwareToolbarEdge.BOTTOM, HardwareKeyboardPreferences.read(context).fixedEdge)
+        assertEquals("1234567890-/", HardwareKeyboardPreferences.titanKeys.joinToString(""))
+        HardwareKeyboardPreferences.set(context, "titan_row", false)
+        assertEquals(HardwareToolbarEdge.TOP, HardwareKeyboardPreferences.read(context).fixedEdge)
+    }
+
     @Test fun passthroughAppsAreEmptyByDefaultAndToggle() {
         // #265：默认没有单独直通的应用。
         assertEquals(emptySet<String>(), HardwareKeyboardPreferences.read(context).passthroughApps)

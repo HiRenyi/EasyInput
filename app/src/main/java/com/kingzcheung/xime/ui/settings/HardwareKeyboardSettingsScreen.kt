@@ -89,7 +89,9 @@ fun HardwareKeyboardSettingsContent(onBack: () -> Unit) {
                 lockMessage = screenKeyboardNote) {
                 save("show_toolbar", it)
             }
-            FloatingBarEdgeOption(options.fixedEdge, lockMessage = hiddenNote) {
+            HardwareOption("Titan 数字符号行", "底部只显示 1–0 和 - /，有自定义符号时改用你的排列。关闭后恢复原工具栏。",
+                options.titanRow, lockMessage = hiddenNote) { save("titan_row", it) }
+            FloatingBarEdgeOption(options.fixedEdge, lockMessage = hiddenNote ?: if (options.titanRow) "数字行固定在底部" else null) {
                 HardwareKeyboardPreferences.setFixedEdge(context, it)
                 options = HardwareKeyboardPreferences.read(context)
             }
@@ -352,6 +354,11 @@ private fun HardwareCustomSymbolsCard(
                         style = MaterialTheme.typography.bodyMedium,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
+                }
+                if (symbols.isEmpty()) {
+                    TextButton(onClick = { onChange(HardwareKeyboardPreferences.titanKeys) }, enabled = enabled) {
+                        Text("填入数字行")
+                    }
                 }
                 if (symbols.isNotEmpty()) {
                     TextButton(onClick = { onChange(emptyList()) }, enabled = enabled) {

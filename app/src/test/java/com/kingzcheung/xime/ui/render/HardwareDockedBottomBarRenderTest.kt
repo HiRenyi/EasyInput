@@ -57,6 +57,48 @@ import java.io.File
 class HardwareDockedBottomBarRenderTest {
     @get:Rule val rule = createAndroidComposeRule<androidx.activity.ComponentActivity>()
 
+    @Test fun titanNumericStripIsOneRowAndCommitsEveryKey() {
+        KeyboardThemes.initFromConfig(ApplicationProvider.getApplicationContext<Context>())
+        val palette = resolveKeyboardPalette("pure_black", true)
+        val symbols = com.kingzcheung.xime.settings.HardwareKeyboardPreferences.titanKeys
+        val typed = mutableListOf<String>()
+        rule.setContent {
+            Box(Modifier.width(384.dp).height(160.dp).background(Color(0xFF101216))) {
+                CompositionLocalProvider(
+                    LocalKeyboardPalette provides palette,
+                    LocalKeyboardInputPreferences provides KeyboardInputPreferences(),
+                ) {
+                    HardwareKeyboardToolbar(
+                        onShowKeyboard = {}, onEmoji = {}, onClipboard = {}, onSwitchLanguage = {},
+                        backgroundColor = palette.background, contentColor = palette.candidateText,
+                        onBoundsChanged = {}, position = HardwareToolbarPosition(0.5f, 1f),
+                        onPositionChange = {}, positionLocked = true, titanRow = true,
+                        customSymbols = symbols, onCommitSymbol = { typed.add(it) },
+                    )
+                }
+            }
+        }
+        rule.waitForIdle()
+        val row = rule.onNodeWithTag("titan-number-row").assertIsDisplayed().fetchSemanticsNode().boundsInRoot
+        var left = row.left
+        for (symbol in symbols) {
+            val node = rule.onNodeWithTag("hardware-toolbar-symbol:$symbol").assertIsDisplayed()
+            val bounds = node.fetchSemanticsNode().boundsInRoot
+            assertTrue(bounds.left >= left - 1f && bounds.right <= row.right + 1f)
+            assertTrue(bounds.top >= row.top && bounds.bottom <= row.bottom)
+            left = bounds.right
+            node.performClick()
+        }
+        rule.runOnIdle { assertEquals(symbols, typed) }
+        System.getenv("CYIME_RENDER_OUT")?.let { dir ->
+            val root = rule.activity.window.decorView
+            val bitmap = Bitmap.createBitmap(root.width, root.height, Bitmap.Config.ARGB_8888)
+            rule.runOnIdle { root.draw(android.graphics.Canvas(bitmap)) }
+            val crop = Bitmap.createBitmap(bitmap, row.left.toInt(), row.top.toInt(), row.width.toInt(), row.height.toInt())
+            File(dir, "titan-row.png").outputStream().use { crop.compress(Bitmap.CompressFormat.PNG, 100, it) }
+        }
+    }
+
     @Test fun adaptiveGridPackingSpansLongSentencesWithoutClipping() {
         val rows = packHardwareGridRows(listOf(250, 75, 70, 80, 72, 68), columnWidthPx = 90, columns = 4)
         // 首项 250px 在 90px 列宽下跨 3 列，同排还能放 1 个短词（75px 跨 1 列）；其余短词 4 个一排。

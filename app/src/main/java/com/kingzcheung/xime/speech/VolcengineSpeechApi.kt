@@ -106,12 +106,15 @@ internal object VolcengineSpeechApi {
         }
 
     /** 第一帧的请求参数：16 kHz 单声道 16 位 PCM；加标点、数字转阿拉伯数字。不传语种，中英混说交给接口自己认。 */
-    fun requestJson(webSocketUrl: String? = null): JSONObject = JSONObject()
+    fun requestJson(webSocketUrl: String? = null, hotwords: String = ""): JSONObject = JSONObject()
         .put("user", JSONObject().put("uid", "cyime"))
         .put("audio", JSONObject().put("format", "pcm").put("codec", "raw").put("rate", SAMPLE_RATE)
             .put("bits", 16).put("channel", 1))
         .put("request", JSONObject().put("model_name", "bigmodel").put("enable_itn", true)
             .put("enable_punc", true).put("result_type", "full").apply {
+                if (hotwords.isNotBlank() && PersonalHotwords.allowed(webSocketUrl)) {
+                    PersonalHotwords.corpus(hotwords)?.let { put("corpus", it) }
+                }
                 // 二遍识别只在豆包官方优化版接口开启。其他自定义服务可沿用原有请求格式。
                 val uri = webSocketUrl?.let { runCatching { URI(it) }.getOrNull() }
                 if (uri != null && uri.scheme.equals("wss", ignoreCase = true) &&
@@ -333,8 +336,13 @@ internal object VolcengineSpeechApi {
         apiKey: String,
         model: String,
         private val httpError: (Int, String?) -> String,
+        private val hotwords: String,
         private val onPartial: (String) -> Unit,
     ) {
+        constructor(client: OkHttpClient, baseUrl: String, appId: String, apiKey: String, model: String,
+            httpError: (Int, String?) -> String, onPartial: (String) -> Unit) :
+            this(client, baseUrl, appId, apiKey, model, httpError, "", onPartial)
+
         private val url = endpoint(baseUrl)
         private val headers = headers(appId, apiKey, resourceId(model, url), UUID.randomUUID().toString())
         private val lock = Any()
@@ -415,7 +423,7 @@ internal object VolcengineSpeechApi {
         private val listener = object : WebSocketListener() {
             override fun onOpen(webSocket: WebSocket, response: Response) {
                 synchronized(lock) {
-                    if (!webSocket.send(encodeFullClientRequest(requestJson(url)).toByteString())) return
+                    if (!webSocket.send(encodeFullClientRequest(requestJson(url, hotwords)).toByteString())) return
                     opened = true
                     queued.forEach(::send)
                     queued.clear()

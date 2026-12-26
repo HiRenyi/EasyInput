@@ -43,6 +43,7 @@ data class HardwareKeyboardOptions(
     val toolbarSettings: Boolean = com.kingzcheung.xime.ui.keyboard.HardwareToolbarButton.SETTINGS.defaultOn,
     /** 工具栏自定义快捷符号列表：展开时每个符号作为一个按钮，点按直接上屏（成对括号自动居中光标）。 */
     val toolbarSymbols: List<String> = emptyList(),
+    val titanRow: Boolean = false,
     /** 工具栏收起时仍保留显示自定义快捷符号。默认关（收起保持最短胶囊）。 */
     val toolbarSymbolsCollapsed: Boolean = false,
     /** 工具栏是否处于展开态（对齐 Windows ToolbarExpanded，默认 false = 收起短胶囊，点 ⋯ 展开、点 ‹ 收起，跨重启保留）。 */
@@ -126,6 +127,7 @@ object HardwareKeyboardPreferences {
 
     fun read(context: Context): HardwareKeyboardOptions {
         val p = SettingsPreferences.getPrefsPublic(context)
+        val titanRow = p.getBoolean(PREFIX + "titan_row", android.os.Build.MODEL.orEmpty().contains("titan", ignoreCase = true))
         val followCursor = p.getBoolean(PREFIX + "follow_cursor", true)
         val storedMode = HardwareCandidateMode.fromKey(p.getString(PREFIX + CANDIDATE_MODE, null))
         val candidateMode = storedMode ?: if (followCursor) HardwareCandidateMode.FOLLOW_CURSOR else HardwareCandidateMode.FREE_FLOAT
@@ -143,7 +145,8 @@ object HardwareKeyboardPreferences {
             gamePassthrough = p.getBoolean(PREFIX + "game_passthrough", false),
             toolShortcuts = p.getBoolean(PREFIX + "tool_shortcuts", true),
             lockPosition = p.getBoolean(PREFIX + "lock_position", false),
-            fixedEdge = HardwareToolbarEdge.fromKey(p.getString(PREFIX + FIXED_EDGE, null)),
+            titanRow = titanRow,
+            fixedEdge = if (titanRow) HardwareToolbarEdge.BOTTOM else HardwareToolbarEdge.fromKey(p.getString(PREFIX + FIXED_EDGE, null)),
             passthroughApps = p.getStringSet(PREFIX + PASSTHROUGH_APPS, null)?.toSet().orEmpty(),
             // 浮条上放哪些工具按钮：键名、默认开关都在按钮表里（HardwareToolbarButtons.kt），和浮条同一张
             toolbarEmoji = toolbarButtonOn(p, com.kingzcheung.xime.ui.keyboard.HardwareToolbarButton.EMOJI),
@@ -241,6 +244,7 @@ object HardwareKeyboardPreferences {
     private const val ARROW_KEYS = "arrow_keys"
     private const val TOOLBAR_SYMBOLS = "toolbar_symbols"
     private const val TOOLBAR_EXPANDED = "hardware_toolbar_expanded"
+    val titanKeys = "1234567890-/".map { it.toString() }
     const val MAX_TOOLBAR_SYMBOLS = 12
     const val MAX_TOOLBAR_SYMBOL_LENGTH = 8
     val PRESET_TOOLBAR_SYMBOLS: List<String> = listOf(
@@ -292,7 +296,7 @@ object HardwareKeyboardPreferences {
         editor.apply()
     }
     fun set(context: Context, key: String, enabled: Boolean) {
-        require(key in setOf("ctrl_space", "shift_tap", "follow_cursor", "avoid_editor", "dock_edge",
+        require(key in setOf("titan_row", "ctrl_space", "shift_tap", "follow_cursor", "avoid_editor", "dock_edge",
             "page_minus_equals", "page_brackets", "page_comma_period", "bottom_bar", "association_in_window",
             "game_passthrough", "tool_shortcuts", "lock_position",
             "toolbar_punctuation", "toolbar_symbols_collapsed", "toolbar_expanded",

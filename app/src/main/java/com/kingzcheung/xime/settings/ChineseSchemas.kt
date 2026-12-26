@@ -180,7 +180,18 @@ object ChineseSchemas {
         if (updated != enabled) SchemaManager.setEnabledSchemas(context, updated)
         val current = SettingsPreferences.getCurrentSchema(context)
         val selected = CyimeInputDefaults.canonicalIds(listOf(current), available).firstOrNull()
-        if (selected == null || selected !in updated) SettingsPreferences.setCurrentSchema(context, updated.firstOrNull() ?: "t9_pinyin")
+        if (isFreshInstall(context)) {
+            val editor = prefs.edit()
+            if (!prefs.contains("space_hold_action")) editor.putString("space_hold_action", "VOICE_TOGGLE")
+            if (!prefs.contains("aux_code_stroke") && !prefs.contains("aux_code_enabled")) {
+                editor.putBoolean("aux_code_stroke", true)
+            }
+            editor.apply()
+        }
+        val personal = DoublePinyinScheme.k14Id(DoublePinyinScheme.ZNABC_ID)
+        if (isFreshInstall(context) && personal in updated && current in CyimeInputDefaults.recommended) {
+            SettingsPreferences.setCurrentSchema(context, personal)
+        } else if (selected == null || selected !in updated) SettingsPreferences.setCurrentSchema(context, updated.firstOrNull() ?: "t9_pinyin")
         else if (selected != current) SettingsPreferences.setCurrentSchema(context, selected)
         prefs.edit().putBoolean(ADDED, true).apply()
         return updated

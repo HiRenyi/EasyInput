@@ -4,9 +4,9 @@ package com.kingzcheung.xime.settings
 object CyimeInputDefaults {
     val recommended = listOf("rime_ice", "t9_pinyin")
 
-    /** 首装就提供小鹤及 14 键，组合由实际安装的方案文件派生。升级保留原先的启停选择。 */
+    /** 首装提供智能 ABC、小鹤及 14 键，组合由实际安装的方案文件派生。升级保留原先的启停选择。 */
     fun firstDefaults(freshInstall: Boolean): List<String> = if (freshInstall)
-        listOf("rime_ice", "double_pinyin_flypy", "t9_pinyin", "pinyin_14jian") else recommended
+        listOf("rime_ice", "double_pinyin_znabc", "double_pinyin_flypy", "t9_pinyin", "pinyin_14jian") else recommended
 
     /**
      * 「已安装的方案」里关着也直接列出、不收进「其他已安装方案（高级）」的。

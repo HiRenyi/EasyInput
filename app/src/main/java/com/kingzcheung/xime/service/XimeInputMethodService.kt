@@ -3696,7 +3696,10 @@ class XimeInputMethodService : InputMethodService(), LifecycleOwner, SavedStateR
                                 fullWidthPunctuation = state.schemaSwitches.let { textCommit.isFullWidthPunctuation() } && !hardwareEnglish,
                                 punctuationEnabled = !hardwareEnglish,
                                 onOpenSettings = if (state.hardwareOptions.toolbarSettings) ({ startActivity(settingsActivityIntent(this@XimeInputMethodService)) }) else null,
-                                customSymbols = state.hardwareOptions.toolbarSymbols,
+                                titanRow = state.hardwareOptions.titanRow,
+                                customSymbols = state.hardwareOptions.toolbarSymbols.ifEmpty {
+                                    if (state.hardwareOptions.titanRow) com.kingzcheung.xime.settings.HardwareKeyboardPreferences.titanKeys else emptyList()
+                                },
                                 symbolsInCollapsed = state.hardwareOptions.toolbarSymbolsCollapsed,
                                 onCommitSymbol = { sym ->
                                     if (inputReadiness.ticket() != null) {

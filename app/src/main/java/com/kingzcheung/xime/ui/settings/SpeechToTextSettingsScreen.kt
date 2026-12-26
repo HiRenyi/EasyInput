@@ -519,6 +519,66 @@ internal fun OnlineSpeechApiSection(onUseLocalChanged: (Boolean) -> Unit = {}) {
             if (expanded) androidx.compose.material3.OutlinedTextField(value = model, onValueChange = { model = it; save() },
                 label = { Text(if (volcengine) "资源 ID" else "模型") }, singleLine = true,
                 modifier = Modifier.fillMaxWidth().testTag("speech-api-model"))
+            if (com.kingzcheung.xime.speech.PersonalHotwords.allowed(baseUrl)) {
+                var personal by remember { mutableStateOf(api.personalHotwords(context)) }
+                var preview by remember { mutableStateOf<String?>(null) }
+                var importError by remember { mutableStateOf(false) }
+                val picker = androidx.activity.compose.rememberLauncherForActivityResult(
+                    androidx.activity.result.contract.ActivityResultContracts.OpenDocument()
+                ) { uri ->
+                    if (uri != null) scope.launch {
+                        val words = withContext(Dispatchers.IO) {
+                            runCatching {
+                                context.contentResolver.openInputStream(uri)?.bufferedReader(Charsets.UTF_8)?.use { input ->
+                                    val buffer = CharArray(512 * 1024)
+                                    var used = 0
+                                    while (used < buffer.size) {
+                                        val n = input.read(buffer, used, buffer.size - used)
+                                        if (n <= 0) break
+                                        used += n
+                                    }
+                                    require(input.read() < 0)
+                                    val raw = String(buffer, 0, used)
+                                    require('\u0000' !in raw && '\uFFFD' !in raw)
+                                    com.kingzcheung.xime.speech.PersonalHotwords.words(raw).joinToString("\n")
+                                }
+                            }.getOrNull()
+                        }
+                        importError = words.isNullOrBlank()
+                        preview = words?.takeIf { it.isNotBlank() }
+                    }
+                }
+                TextButton(onClick = { picker.launch(arrayOf("text/*")) }) { Text("从词库 TXT 预览热词") }
+                if (importError) Text("请选用 UTF-8 文本，每行一个词，最多 512K 字符。")
+                preview?.let { draft ->
+                    AlertDialog(
+                        onDismissRequest = { preview = null },
+                        title = { Text("确认发送给火山的词") },
+                        text = {
+                            androidx.compose.material3.OutlinedTextField(
+                                value = draft, onValueChange = { preview = it },
+                                label = { Text("可删改，确认后替换现有热词") }, maxLines = 8)
+                        },
+                        confirmButton = {
+                            TextButton(onClick = {
+                                personal = draft
+                                api.savePersonalHotwords(context, draft)
+                                preview = null
+                            }) { Text("替换热词") }
+                        },
+                        dismissButton = { TextButton(onClick = { preview = null }) { Text("取消") } }
+                    )
+                }
+                val count = remember(personal) { com.kingzcheung.xime.speech.PersonalHotwords.words(personal).size }
+                androidx.compose.material3.OutlinedTextField(
+                    value = personal,
+                    onValueChange = { personal = it; api.savePersonalHotwords(context, it) },
+                    label = { Text("火山个人热词（$count）") },
+                    supportingText = { Text("每行一词，常用词放前面。可粘贴词库的制表符分列内容，仅取第一列。使用火山实时识别时会发送这些词，最多 5000 个，首遍会截断。清空即停用。") },
+                    minLines = 3, maxLines = 7,
+                    modifier = Modifier.fillMaxWidth().testTag("personal-volc-hotwords"),
+                )
+            }
             if (expanded && !volcengine) {
                 androidx.compose.material3.OutlinedTextField(value = bodyTemplate, onValueChange = { bodyTemplate = it; save() },
                     label = { Text("自定义 POST 请求体（可选）") }, supportingText = { Text("留空沿用服务商格式。自定义时填完整地址，JSON 可用 {{audio}}、{{model}} 和 {{language}} 作为字符串值。") },

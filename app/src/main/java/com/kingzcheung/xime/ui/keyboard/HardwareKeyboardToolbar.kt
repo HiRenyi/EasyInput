@@ -146,6 +146,7 @@ internal fun HardwareKeyboardToolbar(
     /** Windows 同款设置齿轮按钮；null 时隐藏。 */
     onOpenSettings: (() -> Unit)? = null,
     /** 用户自定义的快捷符号列表，点按直接上屏。 */
+    titanRow: Boolean = false,
     customSymbols: List<String> = emptyList(),
     /** 收起态仍保留显示自定义快捷符号。 */
     symbolsInCollapsed: Boolean = false,
@@ -268,7 +269,9 @@ internal fun HardwareKeyboardToolbar(
         val preeditHeaderHeight = 24.dp
         val showExpandedGrid = bottomDocked && showCandidateStrip && candidatesExpanded && bottomExpandedCandidateContent != null
         val capsuleThickness = HARDWARE_CAPSULE_THICKNESS_DP.dp
+        val numbersOnly = titanRow && !vertical && statusText == null && !showCandidateStrip && customSymbols.isNotEmpty()
         val targetWidth = when {
+            numbersOnly -> usableWidth
             samsung -> maxWidth
             showCandidateStrip -> minOf(720.dp, usableWidth)
             vertical -> capsuleThickness
@@ -539,7 +542,15 @@ internal fun HardwareKeyboardToolbar(
                 }
             }
             val keyboardButtonSize = if (collapseTools) 36.dp else 44.dp
-            if (showExpandedGrid) {
+            if (numbersOnly) {
+                Row(Modifier.width(stripWidth).testTag("titan-number-row")) {
+                    for (sym in customSymbols) {
+                        HardwareToolbarSymbolAction(sym, protectedContentColor, modifier = Modifier.weight(1f)) {
+                            onCommitSymbol?.invoke(sym)
+                        }
+                    }
+                }
+            } else if (showExpandedGrid) {
                 Box(Modifier.width(stripWidth)) {
                     val leading: (@Composable () -> Unit)? = if (preeditText.isNotEmpty()) {
                         {
@@ -800,6 +811,7 @@ internal fun HardwareToolbarSymbolAction(
     symbol: String,
     contentColor: Color,
     vertical: Boolean = false,
+    modifier: Modifier = Modifier,
     onClick: () -> Unit,
 ) {
     val source = remember { androidx.compose.foundation.interaction.MutableInteractionSource() }
@@ -807,7 +819,7 @@ internal fun HardwareToolbarSymbolAction(
     val itemWidth = if (vertical) HARDWARE_CAPSULE_BUTTON_DP.dp else hardwareToolbarSymbolWidthDp(symbol).dp
     val itemHeight = if (vertical) HARDWARE_CAPSULE_TOGGLE_DP.dp else HARDWARE_CAPSULE_BUTTON_DP.dp
     Box(
-        Modifier.width(itemWidth).height(itemHeight)
+        modifier.width(itemWidth).height(itemHeight)
             .clickable(source, indication = null, role = Role.Button, onClick = onClick)
             .semantics { contentDescription = "输入符号 $symbol" }
             .testTag("hardware-toolbar-symbol:$symbol"),
