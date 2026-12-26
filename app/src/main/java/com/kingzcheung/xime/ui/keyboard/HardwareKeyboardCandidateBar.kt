@@ -545,10 +545,11 @@ internal fun HardwareKeyboardCandidateBar(
                                 Box(Modifier.weight(1f)) {
                                     if (candidates.isNotEmpty()) {
                                         HardwareCandidateRow(
-                                            candidates, comments, highlightIndex, hasPrevPage, hasNextPage,
-                                            visuals, onCandidateSelect, onPrevious, onNext, showNumberLabels, commentsAreGlosses,
+                                            candidates, emptyList(), highlightIndex, hasPrevPage, hasNextPage,
+                                            visuals, onCandidateSelect, onPrevious, onNext, showNumberLabels, commentsAreGlosses = false,
                                             onShown = reportFit,
                                             scrollable = true,
+                                            commentMode = com.kingzcheung.xime.settings.CandidateCommentMode.HIDE,
                                             onCandidateLongPress = onCandidateLongPress,
                                         )
                                     }
@@ -814,6 +815,8 @@ internal fun HardwareCandidateRow(
     showPageArrows: Boolean = true,
     /** 贴底候选条右侧「展开候选」按钮：点开多行面板看全整句与后续词条。 */
     onExpand: (() -> Unit)? = null,
+    /** 候选注释显示方式；null 时跟随系统设置。 */
+    commentMode: com.kingzcheung.xime.settings.CandidateCommentMode? = null,
     /** 触屏长按或鼠标右键点击某个候选：弹出候选操作菜单。 */
     onCandidateLongPress: ((Int) -> Unit)? = null,
 ) {
@@ -835,6 +838,7 @@ internal fun HardwareCandidateRow(
             fontSize = SettingsPreferences.getCandidateTextSize(context).sp,
             highlightIndex = highlightIndex, showNumberLabels = showNumberLabels, itemSpacing = 8.dp,
             scrollable = scrollable, scrollKey = shownWords,
+            commentMode = commentMode,
             commentsAreGlosses = commentsAreGlosses, glossEdgeCounts = true,
             modifier = Modifier.weight(1f).padding(vertical = 4.dp))
         if (showPageArrows && candidates.isNotEmpty() && onPrevious != null && (hasPrevPage || highlightIndex > 0)) {

@@ -23,6 +23,11 @@ internal object RenyiInputDefaults {
             prefs.edit().putBoolean(KeyboardInputPreferences.MIXED_INPUT_KEY, true)
                 .putBoolean("renyi_026_titan_mixed", true).apply()
         }
+        if (android.os.Build.MODEL.orEmpty().contains("titan", ignoreCase = true) &&
+            !prefs.getBoolean("renyi_028_titan_hide_comments", false)) {
+            SettingsPreferences.setCandidateCommentMode(context, CandidateCommentMode.HIDE)
+            prefs.edit().putBoolean("renyi_028_titan_hide_comments", true).apply()
+        }
         if (prefs.getBoolean(MIGRATION, false)) return
         val slides = gestures(KeyboardInputPreferences.read(context)).keySlides
         val edit = prefs.edit()

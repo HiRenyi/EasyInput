@@ -12,6 +12,7 @@ import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.test.assertTextEquals
+import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.Alignment
 import com.kingzcheung.xime.ui.keyboard.HardwareKeyboardCandidateBar
 import com.kingzcheung.xime.service.titanDockTopPx
@@ -211,6 +212,7 @@ class HardwareDockedBottomBarRenderTest {
                             preeditText = if (composing) "shi jian" else "",
                             auxCodeLabel = if (composing && showLabel) "逐字 丨·丶" else "",
                             showPreedit = showLabel, candidates = if (composing) words.take(5) else emptyList(),
+                            comments = if (composing) listOf("shí jiān", "shí jiàn", "shì jiàn", "shì jiàn", "shì jiàn") else emptyList(),
                             gridCandidates = words, hasNextPage = false, hasPrevPage = false,
                             cursorAnchor = null, highlightIndex = 0, cardBackgroundColor = palette.background,
                             candidateTextColor = palette.candidateText, activeColor = palette.accent,
@@ -261,6 +263,8 @@ class HardwareDockedBottomBarRenderTest {
         rule.runOnIdle { composing = true }
         checkStack("hardware-candidate-card")
         rule.onNodeWithTag("hardware-preedit-card").assertIsDisplayed()
+        rule.onNodeWithText("shí jiān", substring = true).assertDoesNotExist()
+        rule.onNodeWithText("shi jian", substring = true).assertDoesNotExist()
         assertEquals(initial, box("test-editor").bottom, 1f)
         shot("composing")
         rule.onNodeWithTag("titan-digits").performClick()
@@ -278,6 +282,40 @@ class HardwareDockedBottomBarRenderTest {
         rule.runOnIdle { composing = false }
         checkStack("hardware-candidate-card")
         assertEquals(initial, box("test-editor").bottom, 1f)
+    }
+
+    @Test fun titanWideDisplayHidesCandidatePinyinCommentsEvenWhenModeIsAutoOrShow() {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        com.kingzcheung.xime.ui.keyboard.AppFonts.initialize(context as android.app.Application)
+        KeyboardThemes.initFromConfig(context)
+        com.kingzcheung.xime.settings.SettingsPreferences.setCandidateCommentMode(
+            context, com.kingzcheung.xime.settings.CandidateCommentMode.SHOW)
+        val palette = resolveKeyboardPalette("pure_black", true)
+        rule.setContent {
+            Box(Modifier.width(576.dp).height(180.dp)) {
+                CompositionLocalProvider(
+                    LocalKeyboardPalette provides palette,
+                    LocalKeyboardInputPreferences provides KeyboardInputPreferences(),
+                ) {
+                    HardwareKeyboardCandidateBar(
+                        inputSessionId = 2L, inputText = "uijm", preeditText = "shi jian",
+                        showPreedit = true, candidates = listOf("时间", "实践", "事件"),
+                        comments = listOf("shí jiān", "shí jiàn", "shì jiàn"),
+                        hasNextPage = false, hasPrevPage = false, cursorAnchor = null, highlightIndex = 0,
+                        cardBackgroundColor = palette.background, candidateTextColor = palette.candidateText,
+                        activeColor = palette.accent, candidateMode = HardwareCandidateMode.FIXED_BOTTOM,
+                        fullWidthBottomBar = true, titanDock = true,
+                    )
+                }
+            }
+        }
+        rule.waitForIdle()
+        rule.onNodeWithText("时间", substring = true).assertIsDisplayed()
+        rule.onNodeWithText("shí jiān", substring = true).assertDoesNotExist()
+        rule.onNodeWithText("shí jiàn", substring = true).assertDoesNotExist()
+        rule.onNodeWithText("shi jian", substring = true).assertDoesNotExist()
+        com.kingzcheung.xime.settings.SettingsPreferences.setCandidateCommentMode(
+            context, com.kingzcheung.xime.settings.CandidateCommentMode.AUTO)
     }
 
     @Test fun titanNumericStripIsOneRowAndCommitsEveryKey() {
