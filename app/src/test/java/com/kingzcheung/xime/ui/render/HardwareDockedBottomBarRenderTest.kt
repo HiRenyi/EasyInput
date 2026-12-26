@@ -73,17 +73,18 @@ import java.io.File
 class HardwareDockedBottomBarRenderTest {
     @get:Rule val rule = createAndroidComposeRule<androidx.activity.ComponentActivity>()
 
-    @Test fun titanSideScanRecognizesOnlyBuiltinFuncKeysAndRemappedSideSym() {
+    @Test fun titanSideScanRecognizesBuiltinFuncAndFnKeysWithoutHijackingSym() {
         val binding = com.kingzcheung.xime.settings.VoiceShortcut
         fun scan(code: Int, hardware: Int, titan: Boolean = true) = binding.titanScan(
             android.view.KeyEvent(0L, 1L, android.view.KeyEvent.ACTION_DOWN, code, 0, 0, -1, hardware), titan)
         val sym = android.view.KeyEvent.KEYCODE_SYM
         val ctrl = android.view.KeyEvent.KEYCODE_CTRL_LEFT
         assertTrue(binding.FUNC2.matches(sym, false, false, false, false, scan(sym, 250)))
-        assertTrue(binding.FUNC2.matches(sym, false, false, false, false, scan(sym, 0)))
+        assertFalse(binding.FUNC2.matches(sym, false, false, false, false, scan(sym, 0)))
         assertFalse(binding.FUNC2.matches(sym, false, false, false, false, scan(sym, 253)))
         assertFalse(binding.FUNC2.matches(ctrl, false, false, false, false, scan(ctrl, 253)))
         assertFalse(binding.FUNC2.matches(sym, false, false, false, false, scan(sym, 250, false)))
+        assertEquals(binding.TITAN_FN_SCAN, scan(android.view.KeyEvent.KEYCODE_FUNCTION, 251))
         assertEquals("下侧键（Func2）", binding.FUNC2.label())
     }
 
@@ -182,8 +183,11 @@ class HardwareDockedBottomBarRenderTest {
         var showLabel by mutableStateOf(true)
         var toolbar by mutableStateOf<android.graphics.Rect?>(null)
         var card by mutableStateOf<android.graphics.Rect?>(null)
+        var steadyTop by mutableStateOf<Int?>(null)
         var label by mutableStateOf<android.graphics.Rect?>(null)
         var frame by mutableStateOf(androidx.compose.ui.geometry.Rect.Zero)
+        var langClicks = 0
+        var symbolClicks = 0
         val words = listOf("时间", "实践", "事件", "视见", "试件", "时", "十", "事", "是", "识", "诗", "使", "式", "师")
         rule.setContent {
             val density = LocalDensity.current
@@ -192,7 +196,7 @@ class HardwareDockedBottomBarRenderTest {
                 .onGloballyPositioned { frame = it.boundsInWindow() }) {
                 val bottom = frame.bottom.toInt()
                 val top = titanDockTopPx(bottom, with(density) { nav.roundToPx() }, density.density,
-                    true, true, toolbar?.top, card?.top, label?.top)
+                    true, true, toolbar?.top, steadyTop ?: card?.top, label?.top)
                 Box(Modifier.align(Alignment.BottomCenter).padding(bottom = with(density) { (bottom-top).toDp() })) {
                     Box(Modifier.width(360.dp).height(48.dp).background(Color.White).testTag("test-editor"),
                         contentAlignment = Alignment.CenterStart) {
@@ -211,7 +215,10 @@ class HardwareDockedBottomBarRenderTest {
                             cursorAnchor = null, highlightIndex = 0, cardBackgroundColor = palette.background,
                             candidateTextColor = palette.candidateText, activeColor = palette.accent,
                             candidateMode = HardwareCandidateMode.FIXED_BOTTOM, fullWidthBottomBar = true,
-                            titanDock = true, avoidBoundsInWindow = toolbar, onBoundsChanged = { card = it },
+                            titanDock = true, onSteadyTopChanged = { steadyTop = it },
+                            titanLanguageLabel = "中", onTitanSwitchLanguage = { langClicks++ },
+                            onTitanOpenSymbols = { symbolClicks++ },
+                            avoidBoundsInWindow = toolbar, onBoundsChanged = { card = it },
                             onPreeditBoundsChanged = { label = it },
                         )
                         HardwareKeyboardToolbar(
@@ -244,23 +251,32 @@ class HardwareDockedBottomBarRenderTest {
                 File(dir, "titan-$name.png").outputStream().use { crop.compress(Bitmap.CompressFormat.PNG, 100, it) }
             }
         }
-        checkStack()
+        checkStack("hardware-candidate-card")
+        rule.onNodeWithTag("titan-candidate-idle").assertIsDisplayed()
+        rule.onNodeWithTag("titan-idle-lang").performClick()
+        rule.onNodeWithTag("titan-idle-symbols").performClick()
+        rule.runOnIdle { assertEquals(1, langClicks); assertEquals(1, symbolClicks) }
         val initial = box("test-editor").bottom
         shot("idle")
         rule.runOnIdle { composing = true }
-        checkStack("hardware-preedit-card", "hardware-candidate-card")
-        assertTrue(box("test-editor").bottom < initial)
+        checkStack("hardware-candidate-card")
+        rule.onNodeWithTag("hardware-preedit-card").assertIsDisplayed()
+        assertEquals(initial, box("test-editor").bottom, 1f)
         shot("composing")
         rule.onNodeWithTag("titan-digits").performClick()
-        checkStack("hardware-preedit-card", "hardware-candidate-card")
+        checkStack("hardware-candidate-card")
+        assertEquals(initial, box("test-editor").bottom, 1f)
         rule.onNodeWithTag("hardware-candidate-expand").performClick()
         rule.onNodeWithTag("hardware-candidate-grid").assertIsDisplayed()
-        checkStack("hardware-preedit-card", "hardware-candidate-card")
+        assertEquals(initial, box("test-editor").bottom, 1f)
         rule.onNodeWithTag("hardware-candidate-collapse").performClick()
         rule.runOnIdle { showLabel = false }
         checkStack("hardware-candidate-card")
+        rule.onNodeWithTag("hardware-preedit-card").assertDoesNotExist()
+        assertEquals(initial, box("test-editor").bottom, 1f)
+        shot("composing-clean")
         rule.runOnIdle { composing = false }
-        checkStack()
+        checkStack("hardware-candidate-card")
         assertEquals(initial, box("test-editor").bottom, 1f)
     }
 

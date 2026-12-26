@@ -420,7 +420,8 @@ internal fun remainingBottomInsetPx(requested: Int, gap: Int, reported: Int): In
 
 /**
  * 固定底栏的各个顶边都在 IME 窗口坐标中，已包含导航区和控件间距。不能按“距底多少”
- * 猜测是否浮动，也不能再把几个高度相加。首次布局前按底栏尺寸预留一行。
+ * 猜测是否浮动，也不能再把几个高度相加。Titan 固定底部候选模式下常驻保留“底栏 + 单行候选栏”
+ * 的固定高度，输入开始/结束和展开多行候选时不再让宿主应用输入框上下跳动。
  */
 internal fun titanDockTopPx(windowHeight: Int, bottomSpacePx: Int, density: Float,
     showToolbar: Boolean, fixedCandidates: Boolean, toolbarTop: Int?, candidateTop: Int?, preeditTop: Int?): Int {
@@ -429,6 +430,13 @@ internal fun titanDockTopPx(windowHeight: Int, bottomSpacePx: Int, density: Floa
         (com.kingzcheung.xime.ui.keyboard.TITAN_DOCK_DP * density).roundToInt()).coerceAtLeast(0)
     val top = if (showToolbar) toolbarTop?.takeIf { it in 0 until height } ?: firstFrame else height
     if (!fixedCandidates) return top
+    if (showToolbar) {
+        val candidateSpan = ((com.kingzcheung.xime.ui.keyboard.TITAN_CANDIDATE_BAR_DP +
+            com.kingzcheung.xime.ui.keyboard.TITAN_CANDIDATE_GAP_DP) * density).roundToInt()
+        val steadyFallback = (top - candidateSpan).coerceIn(0, height)
+        val measured = candidateTop?.takeIf { it in 0 until top }
+        return (measured ?: steadyFallback).coerceIn(0, height)
+    }
     return minOf(top, candidateTop ?: height, preeditTop ?: height).coerceIn(0, height)
 }
 

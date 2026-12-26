@@ -660,6 +660,7 @@ class XimeInputMethodService : InputMethodService(), LifecycleOwner, SavedStateR
     private var voicePillMoving = false
     private var voicePillReserveTop: Int? = null
     private var hardwareCandidateBounds: android.graphics.Rect? = null
+    private var hardwareCandidateSteadyTop: Int? = null
     private var hardwarePreeditBounds: android.graphics.Rect? = null
     private val glassBlurWindows = mutableMapOf<String, ImeGlassBlurWindow>()
     private val glassSurfaceBounds = mutableMapOf<String, android.graphics.Rect>()
@@ -3662,6 +3663,15 @@ class XimeInputMethodService : InputMethodService(), LifecycleOwner, SavedStateR
                                     floatingPosition = candidateFloatPos,
                                     onFloatingPositionChange = (::moveHardwareCandidateWindow).takeUnless { hardwareExample },
                                     titanDock = state.hardwareOptions.titanRow && showToolbar,
+                                    onSteadyTopChanged = { top ->
+                                        if (hardwareCandidateSteadyTop != top) {
+                                            hardwareCandidateSteadyTop = top
+                                            if (::keyboardContainer.isInitialized) keyboardContainer.requestLayout()
+                                        }
+                                    },
+                                    titanLanguageLabel = hardwareLanguage,
+                                    onTitanSwitchLanguage = { switchHardwareLanguage() },
+                                    onTitanOpenSymbols = { handleHardwareTool(HardwareToolShortcut.SYMBOL) },
                                     fullWidthBottomBar = fullBottomCandidateStrip,
                                     forgetNotice = state.forgetUndoMessage,
                                     onUndoForget = callbacks.onUndoForget.takeIf { CandidateForgetUndo.canUndo.value },
@@ -5238,6 +5248,13 @@ class XimeInputMethodService : InputMethodService(), LifecycleOwner, SavedStateR
             shortcut.switchMode?.let { switchHardwareLanguage(it) }
             shortcut.tool?.let { handleHardwareTool(it) }
             if (shortcut.consume) return true
+            // Titan 2 的 Alt+Space（KeyCharacterMap.PICKER_DIALOG_INPUT = \uef01）：打开符号页。
+            if (options.toolShortcuts && !isTerminalEditor() &&
+                runCatching { e.getUnicodeChar(e.metaState) }.getOrDefault(0) == android.view.KeyCharacterMap.PICKER_DIALOG_INPUT.code) {
+                if (e.repeatCount == 0) handleHardwareTool(HardwareToolShortcut.SYMBOL)
+                hardwareTypingKeys += keyCode
+                return true
+            }
             // 键帽上的符号按本机键盘布局认（#757）：Titan 2 的 Alt 符号层、@ # * + 独立键打的符号换成普通键盘上的那个键，
             // 和普通键盘一样交给方案的标点表（中文标点下出全角）；以前带着 Alt 交给应用，应用按英文原样插入半角。
             // 终端里 Alt 组合是终端自己的键；注音的 , . / ; - 是注音键，照旧。
@@ -5477,6 +5494,7 @@ class XimeInputMethodService : InputMethodService(), LifecycleOwner, SavedStateR
         if (hasHardwareKeyboard && event != null) {
             val shortcut = hardwareLanguageShortcuts.up(keyCode, event.eventTime, event.isCanceled, uiState.value.hardwareOptions)
             shortcut.switchMode?.let { switchHardwareLanguage(it) }
+            shortcut.tool?.let { handleHardwareTool(it) }
             if (shortcut.consume || clipboardConsumed || candidateConsumed || typingConsumed) return true
             if ((keyCode == KeyEvent.KEYCODE_ENTER || keyCode == KeyEvent.KEYCODE_NUMPAD_ENTER) &&
                 !event.isCtrlPressed && !event.isAltPressed && !event.isMetaPressed) return true
@@ -6563,6 +6581,7 @@ class XimeInputMethodService : InputMethodService(), LifecycleOwner, SavedStateR
         hardwareCandidateMenuOpen = false
         hardwareToolbarBounds.value = null
         hardwareCandidateBounds = null
+        hardwareCandidateSteadyTop = null
         hardwarePreeditBounds = null
         updateGlassSurface("hardware-toolbar", null)
         updateGlassSurface("hardware-candidates", null)
@@ -8045,7 +8064,7 @@ class XimeInputMethodService : InputMethodService(), LifecycleOwner, SavedStateR
                     showToolbar = options.showToolbar,
                     fixedCandidates = options.candidateMode == com.kingzcheung.xime.settings.HardwareCandidateMode.FIXED_BOTTOM,
                     toolbarTop = hardwareToolbarBounds.value?.top,
-                    candidateTop = hardwareCandidateBounds?.top,
+                    candidateTop = hardwareCandidateSteadyTop ?: hardwareCandidateBounds?.top,
                     preeditTop = hardwarePreeditBounds?.top)
             } else minOf(toolbarReserve, candidateBottomReserve)
             val bottomReserve = if (state.voiceCollapsed && voicePillMoving) voicePillReserveTop ?: liveReserve

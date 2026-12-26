@@ -29,6 +29,7 @@ data class VoiceShortcut(val key: Int, val modifiers: Int) {
     companion object {
         val FUNC1 = VoiceShortcut(-249, 0)
         val FUNC2 = VoiceShortcut(-250, 0)
+        const val TITAN_FN_SCAN = 251
 
         fun sideKey(code: Int, titanScan: Int): VoiceShortcut? {
             if (code == KeyEvent.KEYCODE_CTRL_LEFT || code == KeyEvent.KEYCODE_CTRL_RIGHT) return null
@@ -42,10 +43,8 @@ data class VoiceShortcut(val key: Int, val modifiers: Int) {
         fun titanScan(event: KeyEvent, titanDevice: Boolean): Int =
             when {
                 !titanDevice -> 0
-                event.scanCode !in 249..250 && event.keyCode != KeyEvent.KEYCODE_SYM -> 0
+                event.scanCode !in 249..TITAN_FN_SCAN -> 0
                 android.os.Build.VERSION.SDK_INT >= 29 && event.device?.isExternal == true -> 0
-                // A side key mapped to "Sym Key" by the system may arrive without a scan code.
-                event.scanCode == 0 && event.keyCode == KeyEvent.KEYCODE_SYM -> -FUNC2.key
                 else -> event.scanCode
             }
 

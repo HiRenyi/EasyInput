@@ -41,14 +41,31 @@ class TitanKeyboardTest {
         assertEquals(HardwareToolShortcut.MICROPHONE, press(KEYCODE_UNKNOWN, 250).tool)
     }
 
-    @Test fun leavesCtrlSymAndUnrelatedKeyCodesAlone() {
+    @Test fun leavesCtrlAndUnrelatedKeyCodesAloneWhileRestoringSymAndFnSymbols() {
         assertFalse(press(KEYCODE_CTRL_LEFT, 253).consume)
         assertFalse(press(KEYCODE_CTRL_RIGHT, 250).consume)
-        assertFalse(press(KEYCODE_SYM, 253).consume)
+        assertEquals(HardwareToolShortcut.SYMBOL, press(KEYCODE_SYM, 253).tool)
+        assertTrue(shortcuts.up(KEYCODE_SYM, 20, false, titan).consume)
+        assertEquals(HardwareToolShortcut.SYMBOL, press(KEYCODE_SYM, 0).tool)
+        assertTrue(shortcuts.up(KEYCODE_SYM, 20, false, titan).consume)
         assertFalse(press(250, 0).consume)
         assertFalse(press(KEYCODE_UNKNOWN, 249).consume)
         assertFalse(press(KEYCODE_UNKNOWN, 250, options = HardwareKeyboardOptions()).consume)
-        assertFalse(press(KEYCODE_SYM, 253, options = titan.copy(voiceShortcut = VoiceShortcut(KEYCODE_SYM, 0))).consume)
+        assertEquals(HardwareToolShortcut.SYMBOL,
+            press(KEYCODE_SYM, 253, options = titan.copy(voiceShortcut = VoiceShortcut(KEYCODE_SYM, 0))).tool)
+        assertTrue(shortcuts.up(KEYCODE_SYM, 20, false, titan).consume)
+
+        // Tap Fn (KEYCODE_FUNCTION or Titan FUNC3 scan 251) alone opens symbols; holding Fn+C does not.
+        shortcuts.reset()
+        assertFalse(press(KEYCODE_FUNCTION, 251).consume)
+        assertEquals(HardwareToolShortcut.SYMBOL, shortcuts.up(KEYCODE_FUNCTION, 80, false, titan).tool)
+        assertFalse(press(KEYCODE_UNKNOWN, VoiceShortcut.TITAN_FN_SCAN).consume)
+        assertEquals(HardwareToolShortcut.SYMBOL, shortcuts.up(KEYCODE_UNKNOWN, 80, false, titan).tool)
+
+        assertFalse(press(KEYCODE_FUNCTION, 251).consume)
+        assertFalse(press(KEYCODE_C, 46).consume)
+        assertFalse(shortcuts.up(KEYCODE_C, 40, false, titan).consume)
+        assertNull(shortcuts.up(KEYCODE_FUNCTION, 80, false, titan).tool)
     }
 
     @Test fun canLearnOtherSideKeyAndKeepExplicitChords() {

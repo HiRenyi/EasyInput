@@ -8,8 +8,10 @@ internal const val HARDWARE_CAPSULE_THICKNESS_DP = HARDWARE_CAPSULE_BUTTON_DP + 
 
 // 数字、笔画和语音保持同高，首帧还没有实测坐标时也能先通知系统留位。
 internal const val TITAN_ROW_DP = 44
-internal const val TITAN_EDGE_DP = 8
+internal const val TITAN_EDGE_DP = 2
 internal const val TITAN_DOCK_DP = TITAN_ROW_DP + 2 * HARDWARE_CAPSULE_PADDING_DP + TITAN_EDGE_DP
+internal const val TITAN_CANDIDATE_GAP_DP = 2
+internal const val TITAN_CANDIDATE_BAR_DP = 48
 
 /**
  * 横着的整条浮窗（竖着贴边时是高）有多长：拖动把手、展开键盘、语言键之外放 [auxiliaryCount] 个按钮。

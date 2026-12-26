@@ -28,6 +28,7 @@ import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.absoluteOffset
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -136,6 +137,13 @@ internal fun HardwareKeyboardCandidateBar(
     fullWidthBottomBar: Boolean = false,
     /** Titan 贴底模式下，拼音和候选整组贴在固定工具栏上方。 */
     titanDock: Boolean = false,
+    /** Titan 常驻候选栏在未展开时的顶边（窗口坐标 px）；展开多行网格时不改动，避免宿主应用上下跳动。 */
+    onSteadyTopChanged: (Int?) -> Unit = {},
+    /** Titan 常驻候选栏空闲时左侧显示的语言标签及点击切换动作。 */
+    titanLanguageLabel: String? = null,
+    onTitanSwitchLanguage: (() -> Unit)? = null,
+    /** Titan 常驻候选栏空闲时右侧「符号」快捷按钮回调。 */
+    onTitanOpenSymbols: (() -> Unit)? = null,
     /** 触屏长按或鼠标右键点击某个候选：弹出固定/拆词/忘记菜单。 */
     onCandidateLongPress: ((Int) -> Unit)? = null,
     /** 候选窗内联忘记/即时组句反馈文案（3 秒自动收起）。 */
@@ -153,6 +161,7 @@ internal fun HardwareKeyboardCandidateBar(
     onGridPage: ((Int) -> Unit)? = null,
 ) {
     val reportBounds by rememberUpdatedState(onBoundsChanged)
+    val reportSteadyTop by rememberUpdatedState(onSteadyTopChanged)
     val wheelPage by rememberUpdatedState(onWheelPage)
     val wheelStep = remember { { direction: Int -> wheelPage?.invoke(direction); Unit } }
     val reportPreeditBounds by rememberUpdatedState(onPreeditBoundsChanged)
@@ -165,14 +174,15 @@ internal fun HardwareKeyboardCandidateBar(
         auxLabel = auxCodeLabel,
         showCodeInBar = showPreedit,
     )
+    val persistentTitanBar = titanDock && candidateMode == com.kingzcheung.xime.settings.HardwareCandidateMode.FIXED_BOTTOM
     val displayText = if (!bottomDocked) combinedPreedit else ""
     val hasNotice = !bottomDocked && !forgetNotice.isNullOrEmpty()
-    if (displayText.isEmpty() && !hasNotice && (candidates.isEmpty() || bottomDocked)) {
-        LaunchedEffect(Unit) { reportBounds(null); reportPreeditBounds(null); reportCovers(false) }
+    if (!persistentTitanBar && displayText.isEmpty() && !hasNotice && (candidates.isEmpty() || bottomDocked)) {
+        LaunchedEffect(Unit) { reportBounds(null); reportPreeditBounds(null); reportSteadyTop(null); reportCovers(false) }
         return
     }
     DisposableEffect(Unit) {
-        onDispose { reportBounds(null); reportPreeditBounds(null); reportCovers(false) }
+        onDispose { reportBounds(null); reportPreeditBounds(null); reportSteadyTop(null); reportCovers(false) }
     }
     // 一次输入（拼音没清空）里：卡片只往右加宽不缩回，横向位置定在开始打字的地方（用户 11-20，与 Windows 一致）。
     // 以前每个字都按这组候选（注释时有时无）重算宽度、跟着光标横移，卡片一直晃。
@@ -196,15 +206,15 @@ internal fun HardwareKeyboardCandidateBar(
     }
     val visuals = CandidateBarVisuals(cardBackgroundColor, candidateTextColor, Color.Transparent,
         activeColor, selectedTextColor, preeditBackgroundColor = preeditBackgroundColor).withTextSurface(textSurface)
-    val showCandidates = !bottomDocked && (candidates.isNotEmpty() || hasNotice)
+    val showCandidates = persistentTitanBar || (!bottomDocked && (candidates.isNotEmpty() || hasNotice))
     // Like Gboard's floating window: the chevron opens the page as a grid of several rows.
     var expanded by remember { mutableStateOf(false) }
     LaunchedEffect(inputText.isEmpty() && preeditText.isEmpty() && candidates.isEmpty()) {
         if (inputText.isEmpty() && preeditText.isEmpty() && candidates.isEmpty()) expanded = false
     }
-    LaunchedEffect(showCandidates) { if (!showCandidates) reportBounds(null) }
+    LaunchedEffect(showCandidates) { if (!showCandidates) { reportBounds(null); reportSteadyTop(null) } }
 
-    LaunchedEffect(displayText) { if (displayText.isEmpty()) reportPreeditBounds(null) }
+    LaunchedEffect(displayText, persistentTitanBar) { if (displayText.isEmpty() || persistentTitanBar) reportPreeditBounds(null) }
 
     val view = LocalView.current
     val viewLoc = remember { IntArray(2) }
@@ -225,7 +235,8 @@ internal fun HardwareKeyboardCandidateBar(
         val safeHostWidth = maxWidth.coerceAtLeast(1.dp)
         val safeHostHeight = maxHeight.coerceAtLeast(1.dp)
         val fullBottomStrip = !bottomDocked &&
-            candidateMode == com.kingzcheung.xime.settings.HardwareCandidateMode.FIXED_BOTTOM && fullWidthBottomBar
+            candidateMode == com.kingzcheung.xime.settings.HardwareCandidateMode.FIXED_BOTTOM &&
+            (fullWidthBottomBar || persistentTitanBar)
         val maxCardWidth = if (fullBottomStrip) safeHostWidth
             else (safeHostWidth - 16.dp).coerceAtLeast(1.dp).coerceAtMost(minOf(640.dp, safeHostWidth))
         val maxCardHeight = (safeHostHeight - if (fullBottomStrip) 0.dp else 16.dp).coerceAtLeast(1.dp)
@@ -416,10 +427,10 @@ internal fun HardwareKeyboardCandidateBar(
         // This group has no painted background or pointer handler unless dragged. Each visible surface reports
         // its own touch region, leaving the gap and the rest of the editor usable.
         // 展开网格、切换拼音标签都用当前帧的高度，不等下一帧的 cardSize。
-        val anchor = if (titanDock && candidateMode == com.kingzcheung.xime.settings.HardwareCandidateMode.FIXED_BOTTOM) {
+        val anchor = if (persistentTitanBar) {
             val occupied = toolbarExclusion?.let { with(density) { (constraints.maxHeight - it.top).toDp() } }
                 ?: TITAN_DOCK_DP.dp
-            Modifier.align(Alignment.BottomCenter).padding(bottom = (occupied + 4.dp).coerceIn(0.dp, safeHostHeight))
+            Modifier.align(Alignment.BottomCenter).padding(bottom = (occupied + TITAN_CANDIDATE_GAP_DP.dp).coerceIn(0.dp, safeHostHeight))
         } else Modifier.absoluteOffset { IntOffset(x, y) }
         Column(anchor
             .graphicsLayer { alpha = overlapAlpha }.widthIn(max = maxCardWidth)
@@ -456,7 +467,7 @@ internal fun HardwareKeyboardCandidateBar(
                 }
             }),
             verticalArrangement = Arrangement.spacedBy(if (fullBottomStrip) 2.dp else 6.dp)) {
-            if (displayText.isNotEmpty()) {
+            if (!persistentTitanBar && displayText.isNotEmpty()) {
                 val shape = RoundedCornerShape(4.dp)
                 Box(Modifier.widthIn(min = minOf(24.dp, maxCardWidth), max = maxCardWidth)
                     .then(if (fullBottomStrip) Modifier.padding(start = 8.dp) else Modifier)
@@ -473,16 +484,109 @@ internal fun HardwareKeyboardCandidateBar(
                 val shape = if (fullBottomStrip) androidx.compose.ui.graphics.RectangleShape
                     else RoundedCornerShape(HardwareCandidateCornerRadius)
                 val currentNotice = forgetNotice
-                Box(Modifier.width(contentWidth).clip(shape)
+                val steadyBarHeight = maxOf(TITAN_CANDIDATE_BAR_DP.dp, hardwareCandidateRowHeight())
+                Box(Modifier.width(contentWidth)
+                    .then(if (persistentTitanBar && !expanded) Modifier.height(steadyBarHeight) else Modifier)
+                    .clip(shape)
                     .then(surface?.invoke() ?: Modifier.background(cardBackgroundColor))
                     .wheelSteps(wheelStep.takeIf { onWheelPage != null })
                     .testTag("hardware-candidate-card")
-                    .onGloballyPositioned { reportBounds(it.boundsInWindow().toAndroidBounds()) }
+                    .onGloballyPositioned { coords ->
+                        val rect = coords.boundsInWindow().toAndroidBounds()
+                        reportBounds(rect)
+                        if (persistentTitanBar && !expanded) reportSteadyTop(rect.top)
+                    }
                     // 展开、收起和屏幕键盘的候选展开同一套动效：卡片高度按面板时长过渡，内容交叉淡入（用户 10-21）。
                     .animateContentSize(com.kingzcheung.xime.ui.theme.CyMotion.panel(expanded))
-                    .padding(horizontal = 6.dp, vertical = 4.dp)
+                    .padding(horizontal = 6.dp, vertical = if (persistentTitanBar && !expanded) 0.dp else 4.dp)
                     .glassTextHalo(textSurface?.halo)) {
-                    Column(Modifier.fillMaxWidth()) {
+                    if (persistentTitanBar && !expanded) {
+                        Row(Modifier.fillMaxSize(), verticalAlignment = Alignment.CenterVertically) {
+                            if (!currentNotice.isNullOrEmpty()) {
+                                Row(
+                                    Modifier.fillMaxWidth().padding(horizontal = 6.dp).testTag("hardware-forget-undo"),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                ) {
+                                    Text(
+                                        currentNotice,
+                                        color = visuals.textColor,
+                                        fontSize = 13.sp,
+                                        maxLines = 1,
+                                        overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
+                                        modifier = Modifier.weight(1f),
+                                    )
+                                    if (onUndoForget != null) {
+                                        TextButton(onClick = onUndoForget, modifier = Modifier.testTag("hardware-forget-undo-action")) {
+                                            Text(
+                                                "撤销",
+                                                color = visuals.accentColor,
+                                                fontSize = 13.sp,
+                                                fontWeight = androidx.compose.ui.text.font.FontWeight.Bold,
+                                            )
+                                        }
+                                    }
+                                }
+                            } else if (auxCodeLabel.isNotEmpty() || candidates.isNotEmpty()) {
+                                val strokeChip = auxCodeLabel.removePrefix("逐字").trim()
+                                if (strokeChip.isNotEmpty()) {
+                                    Box(Modifier.widthIn(min = 24.dp, max = 96.dp)
+                                        .padding(end = 6.dp)
+                                        .clip(RoundedCornerShape(4.dp))
+                                        .background(preeditBackgroundColor)
+                                        .testTag("hardware-preedit-card")
+                                        .glassTextHalo(textSurface?.halo)) {
+                                        PreeditLabel(strokeChip, visuals.copy(preeditBackgroundColor = Color.Transparent),
+                                            followTextTail = true)
+                                    }
+                                }
+                                val gridWords = gridCandidates?.takeIf { it.size > 1 }
+                                    ?: (if (expandedCandidates.size > candidates.size) expandedCandidates else candidates)
+                                        .take(MAX_VISIBLE_CANDIDATES)
+                                Box(Modifier.weight(1f)) {
+                                    if (candidates.isNotEmpty()) {
+                                        HardwareCandidateRow(
+                                            candidates, comments, highlightIndex, hasPrevPage, hasNextPage,
+                                            visuals, onCandidateSelect, onPrevious, onNext, showNumberLabels, commentsAreGlosses,
+                                            onShown = reportFit,
+                                            scrollable = true,
+                                            onCandidateLongPress = onCandidateLongPress,
+                                        )
+                                    }
+                                }
+                                if (candidates.isNotEmpty() && gridWords.size > 1) {
+                                    KeyboardToolbarButton({ expanded = true }, Color.Transparent,
+                                        modifier = Modifier.testTag("hardware-candidate-expand")) {
+                                        Icon(Icons.Default.ExpandMore, "展开候选", tint = visuals.textColor)
+                                    }
+                                }
+                            } else {
+                                Row(Modifier.fillMaxSize().padding(horizontal = 4.dp).testTag("titan-candidate-idle"),
+                                    verticalAlignment = Alignment.CenterVertically) {
+                                    if (!titanLanguageLabel.isNullOrEmpty() && onTitanSwitchLanguage != null) {
+                                        Box(Modifier.clip(RoundedCornerShape(6.dp))
+                                            .background(visuals.textColor.copy(alpha = 0.08f))
+                                            .clickable(onClick = onTitanSwitchLanguage)
+                                            .padding(horizontal = 10.dp, vertical = 6.dp)
+                                            .testTag("titan-idle-lang"),
+                                            contentAlignment = Alignment.Center) {
+                                            Text(titanLanguageLabel, color = visuals.textColor.copy(alpha = 0.85f), fontSize = 13.sp, maxLines = 1)
+                                        }
+                                    }
+                                    Spacer(Modifier.weight(1f))
+                                    if (onTitanOpenSymbols != null) {
+                                        Box(Modifier.clip(RoundedCornerShape(6.dp))
+                                            .background(visuals.textColor.copy(alpha = 0.08f))
+                                            .clickable(onClick = onTitanOpenSymbols)
+                                            .padding(horizontal = 10.dp, vertical = 6.dp)
+                                            .testTag("titan-idle-symbols"),
+                                            contentAlignment = Alignment.Center) {
+                                            Text("符号", color = visuals.textColor.copy(alpha = 0.85f), fontSize = 13.sp, maxLines = 1)
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    } else Column(Modifier.fillMaxWidth()) {
                         if (!currentNotice.isNullOrEmpty()) {
                             Row(
                                 Modifier.fillMaxWidth().padding(horizontal = 6.dp, vertical = 2.dp).testTag("hardware-forget-undo"),
@@ -527,6 +631,17 @@ internal fun HardwareKeyboardCandidateBar(
                                     hasNextPage = gridHasNextPage,
                                     onPreviousPage = onGridPage?.let { page -> { page(-1) } },
                                     onNextPage = onGridPage?.let { page -> { page(1) } },
+                                    headerLeading = if (persistentTitanBar && auxCodeLabel.isNotEmpty()) ({
+                                        val strokeChip = auxCodeLabel.removePrefix("逐字").trim()
+                                        if (strokeChip.isNotEmpty()) {
+                                            Box(Modifier.clip(RoundedCornerShape(4.dp))
+                                                .background(preeditBackgroundColor)
+                                                .testTag("hardware-preedit-card")) {
+                                                PreeditLabel(strokeChip, visuals.copy(preeditBackgroundColor = Color.Transparent),
+                                                    followTextTail = true)
+                                            }
+                                        }
+                                    }) else null,
                                     onCandidateLongPress = onCandidateLongPress?.let { lp -> { idx -> expanded = false; lp(idx) } },
                                 )
                                 else Row(verticalAlignment = Alignment.CenterVertically) {
