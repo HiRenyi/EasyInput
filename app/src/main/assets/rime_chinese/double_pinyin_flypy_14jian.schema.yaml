@@ -6,6 +6,8 @@ schema:
   version: "1.2"
   language: zh
   input_scheme: double_pinyin
+  dependencies:
+    - cyime_k14_english
   description: |
     小鹤双拼十四键，与二十六键使用同一份雾凇词库。
     合并键 qw/er/ty/ui/op、as/df/gh/jk/l、zx/cv/bn/m 由词库消歧。
@@ -43,6 +45,8 @@ engine:
     - fallback_segmentor
   translators:
     - punct_translator
+    # 英文词放在中文前面一个（同 pinyin_14jian）：14 键双拼（含智能 ABC 等派生方案）才能直接打出独立英文词与中英混合词。
+    - t9_english_translator@k14_english
     - script_translator
     # 中英混输（设置「中英混输」，默认关；关着时只看一下开关就返回）：一句里夹英文单词，整句一起出，和 26 键同一套
     # （引擎 librime_jni/mixed_input.cc，英文按 14 键的合并键查词，下面 cyime_mixed_order 用词模型决定排第几）。
@@ -179,6 +183,19 @@ recognizer:
   import_preset: default
   patterns:
     punct: "^/([0-9]+[a-z]*|[a-z]+)$"
+
+# 英文词（同 pinyin_14jian，按 14 键合并键编码）：支持独立英文词和中英混合词（B站、WireGuard、SSH 等），选过后按用户词频学习。
+k14_english:
+  dictionary: cyime_k14_english
+  enable_completion: false
+  enable_sentence: false
+  enable_user_dict: true
+  initial_quality: -1
+  exact_quality: 1.01
+  common_short_quality: 0.2
+  comment_format: []
+  completion_limit: 3
+  completion_keys: "QETUOADGJZCBlm"
 
 # 简/繁（设置 → 语言与方案 → 繁体输出）：与 26 键同一张台湾正体转换表，见 opencc/cyime_s2tw.json。
 # 候选里显示表情（设置 › 语言与方案 › 中文输出，默认关）：打「开心」在词后面多出 😄。

@@ -518,6 +518,18 @@ val prepareChineseDictionaries by tasks.registering {
         val digits = "22233344455566677778889999"
         // 14 keys: letter pairs share a key sent as its capital (qw → Q …); l and m are keys of their own.
         val keys14 = "ABCDEDGGUJJlmBOOQEATUCQZTZ"
+        // Personal technical terms: guarantee presence and usable weight on 9-key and 14-key English tables.
+        val renyiTechTerms = listOf(
+            "WireGuard", "OpenSSH", "Tailscale", "GitHub", "Docker", "Linux",
+            "HTTPS", "HTTP", "SSH", "key", "VPN", "DNS", "TCP", "UDP", "API", "git",
+        )
+        for (term in renyiTechTerms) {
+            val lower = term.lowercase(java.util.Locale.ROOT)
+            val code9 = lower.map { digits[it - 'a'] }.joinToString("")
+            val code14 = lower.map { keys14[it - 'a'] }.joinToString("")
+            english["$term\t$code9"] = "$term\t$code9\t3000"
+            english14["$term\t$code14"] = "$term\t$code14\t3000"
+        }
         for (source in listOf("en_ext", "en")) {
             File(root, "en_dicts/$source.dict.yaml").useLines { lines ->
                 var body = false
@@ -744,6 +756,7 @@ val prepareChineseDictionaries by tasks.registering {
             }
             mixedWeights.forEach { (text, weight) -> put(text, weight) }
             extraMixed.forEach { put(it[0], maxOf(mixedWeight(it[0]), common)) }
+            renyiTechTerms.forEach { put(it, maxOf(weights[it.lowercase(java.util.Locale.ROOT)] ?: 0L, common)) }
             check((weights["ok"] ?: 0) >= common && (weights["b站"] ?: 0) >= common && (weights["meeting"] ?: common) < common) {
                 "English chat weights rescaled: ok ${weights["ok"]}, B站 ${weights["b站"]}, meeting ${weights["meeting"]}, common $common"
             }

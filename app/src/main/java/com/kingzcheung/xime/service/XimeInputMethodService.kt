@@ -5103,6 +5103,18 @@ class XimeInputMethodService : InputMethodService(), LifecycleOwner, SavedStateR
                 }
                 return true
             }
+            keyCode == KeyEvent.KEYCODE_TAB -> {
+                titanSymbolPicker = titanSymbolPicker.pageBy(if (e.isShiftPressed) -1 else 1, wrap = true)
+                return true
+            }
+            keyCode == KeyEvent.KEYCODE_I && !e.isAltPressed -> {
+                titanSymbolPicker = titanSymbolPicker.pageBy(1)
+                return true
+            }
+            keyCode == KeyEvent.KEYCODE_U && !e.isAltPressed -> {
+                titanSymbolPicker = titanSymbolPicker.pageBy(-1)
+                return true
+            }
             keyCode == KeyEvent.KEYCODE_DPAD_DOWN || keyCode == KeyEvent.KEYCODE_PAGE_DOWN ||
                 keyCode == KeyEvent.KEYCODE_EQUALS || keyCode == KeyEvent.KEYCODE_PERIOD ||
                 keyCode == KeyEvent.KEYCODE_RIGHT_BRACKET || altChar == '.' || altChar == '+' || altChar == '=' -> {

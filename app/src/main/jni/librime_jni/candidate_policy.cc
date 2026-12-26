@@ -536,15 +536,26 @@ class PolicyTranslation : public Translation {
     // and stand where Rime's quality puts them. Only pure English words keep this rule.
     {
       constexpr size_t kSlot = 5;
-      auto bundled = [&](const an<Candidate>& c, bool* pull_only) {
+      const bool k14_mixed = !common_english_only_;
+      size_t k14_promoted = 0;
+      auto bundled = [&](const an<Candidate>& c, bool* pull_only, bool* k14_fast) {
         const auto p = As<Phrase>(Candidate::GetGenuineCandidate(c));
         if (!p || !p->language() || c->end() != end_ || p->entry().commit_count > 0 ||
             (p->type() != "table" && p->type() != "user_table")) return false;
         const auto& name = p->language()->name();
         *pull_only = false;
+        *k14_fast = false;
         if (name != "cyime_t9_english" && name != "cyime_k14_english") return false;
+        if (!HanCharacters(p->text()).empty()) return false;
+        const size_t span = c->end() - c->start();
+        if (name == "cyime_k14_english" && k14_mixed && (span >= 4 || (span == 3 && p->quality() >= 0.2))) {
+          if (k14_promoted >= 2) return false;
+          ++k14_promoted;
+          *k14_fast = true;
+          return true;
+        }
         // Four keys or more: shorter English words (go, the) stay after the Chinese ones. Mixed words: by weight.
-        return c->end() - c->start() >= 4 && HanCharacters(p->text()).empty();
+        return span >= 4;
       };
       // A Chinese candidate reading every key of the input as a full letter of its pinyin (one letter per key on
       // 9/14/26 keys), not an abbreviation: what a typed word is, at the end of a syllable.
@@ -558,18 +569,23 @@ class PolicyTranslation : public Translation {
         return letters > 0 && letters == keys;
       };
       // Positions count the other candidates only. 26 keys' mixed words only move up: one already within the
-      // place stays where it is.
+      // place stays where it is. With 中英混输 on, 14-key English words surface on the first candidate bar (slot 1-2)
+      // right behind the top Chinese candidate rather than hidden at 6th place.
       size_t slot = kSlot, others = 0;
+      bool any_k14_fast = false;
       std::vector<int> move(head_.size(), 0);  // 1: placed at the slot, -1: stays
       for (size_t i = 0; i < head_.size(); ++i) {
         bool pull_only = false;
-        if (bundled(head_[i], &pull_only)) {
+        bool k14_fast = false;
+        if (bundled(head_[i], &pull_only, &k14_fast)) {
+          any_k14_fast = any_k14_fast || k14_fast;
           move[i] = pull_only ? -2 - static_cast<int>(others) : 1;
         } else {
           if (fully_spelled(head_[i])) slot = std::max(slot, others + 1);
           ++others;
         }
       }
+      if (any_k14_fast) slot = std::min<size_t>(slot, 2);
       for (auto& m : move) if (m <= -2) m = static_cast<size_t>(-2 - m) <= slot ? -1 : 1;
       CandidateList moved, result;
       for (size_t i = 0; i < head_.size(); ++i) if (move[i] == 1) moved.push_back(head_[i]);

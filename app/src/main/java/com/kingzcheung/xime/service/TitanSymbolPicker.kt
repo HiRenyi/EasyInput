@@ -27,9 +27,9 @@ internal data class TitanSymbolPickerState(
 
     fun toggle(ascii: Boolean): TitanSymbolPickerState = if (active) close() else open(ascii)
 
-    fun pageBy(delta: Int): TitanSymbolPickerState {
-        if (!active || delta == 0) return this
-        val next = (page + delta).coerceIn(0, pageCount - 1)
+    fun pageBy(delta: Int, wrap: Boolean = false): TitanSymbolPickerState {
+        if (!active || delta == 0 || pageCount <= 0) return this
+        val next = if (wrap) Math.floorMod(page + delta, pageCount) else (page + delta).coerceIn(0, pageCount - 1)
         return if (next == page) this else copy(page = next, highlightIndex = 0)
     }
 

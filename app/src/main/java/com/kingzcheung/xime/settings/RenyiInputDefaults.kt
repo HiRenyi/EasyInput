@@ -28,6 +28,13 @@ internal object RenyiInputDefaults {
             SettingsPreferences.setCandidateCommentMode(context, CandidateCommentMode.HIDE)
             prefs.edit().putBoolean("renyi_028_titan_hide_comments", true).apply()
         }
+        if (!prefs.getBoolean("renyi_0211_matex_defaults", false)) {
+            prefs.edit()
+                .putBoolean(KeyboardInputPreferences.MIXED_INPUT_KEY, true)
+                .putBoolean(KeyboardInputPreferences.UPPERCASE_KEY_LABELS_KEY, true)
+                .putBoolean("renyi_0211_matex_defaults", true)
+                .apply()
+        }
         if (prefs.getBoolean(MIGRATION, false)) return
         val slides = gestures(KeyboardInputPreferences.read(context)).keySlides
         val edit = prefs.edit()
@@ -36,6 +43,7 @@ internal object RenyiInputDefaults {
         edit.putBoolean(KeySlides.SETS_KEY, true)
             .putBoolean("aux_code_stroke", true)
             .putBoolean(KeyboardInputPreferences.MIXED_INPUT_KEY, true)
+            .putBoolean(KeyboardInputPreferences.UPPERCASE_KEY_LABELS_KEY, true)
             .putString("space_hold_action", SpaceHoldAction.VOICE_TOGGLE.name)
             .putString("cursor_gesture_mode", CursorGestureMode.NONE.name)
             .putBoolean(MIGRATION, true).apply()

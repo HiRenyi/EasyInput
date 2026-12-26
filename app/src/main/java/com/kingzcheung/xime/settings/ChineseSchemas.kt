@@ -14,13 +14,16 @@ object ChineseSchemas {
     /** Only known, unedited predecessor bytes may migrate; personal/market ownership wins above. */
     internal fun isPreviousMergedBuiltin(path: String, bytes: ByteArray): Boolean {
         val expected = when (path) {
-            "pinyin_14jian.schema.yaml" -> "8c4006fcc6ef623384aa0f79335d548f14a1603a36cc8668cea0ec3e76f6a8da"
-            "double_pinyin_flypy_14jian.schema.yaml" -> "fbae7fee582beda5e9ce16c9da53f5e5505db96ef9a83460043aec3a4025effa"
+            "pinyin_14jian.schema.yaml" -> setOf("8c4006fcc6ef623384aa0f79335d548f14a1603a36cc8668cea0ec3e76f6a8da")
+            "double_pinyin_flypy_14jian.schema.yaml" -> setOf(
+                "fbae7fee582beda5e9ce16c9da53f5e5505db96ef9a83460043aec3a4025effa",
+                "d076d1cd7e400c1073cac8ff88e53e6d6bd1d6954ba5c732cda1e351ceb3526b",
+            )
             else -> return false
         }
         val normalized = bytes.toString(Charsets.UTF_8).replace("\r\n", "\n").toByteArray()
         return java.security.MessageDigest.getInstance("SHA-256").digest(normalized)
-            .joinToString("") { "%02x".format(it) } == expected
+            .joinToString("") { "%02x".format(it) } in expected
     }
 
     private const val MAX_MIGRATION_FILE_BYTES = 256 * 1024L

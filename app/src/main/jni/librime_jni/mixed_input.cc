@@ -99,6 +99,7 @@ std::string LowerOf(const std::string& s) {
 struct Word {
   std::string text;  // as the dictionary writes it (WiFi, PPT, iPhone)
   int weight = 1;    // cyime_english.dict.yaml (10000 - rank), 1 outside the top 10000
+  long long chat_weight = 0;  // cyime_english_weights.txt (how common in Chinese text)
   bool caps = false; // all capitals (an acronym)
 };
 
@@ -120,8 +121,25 @@ class Lexicon {
     ReadDict("cyime_english.dict.yaml", [&](const std::string& text, const std::string& code, int weight) {
       if (LowerOf(text) == code) weights[code] = std::max(weights[code], weight);
     });
+    std::unordered_map<std::string, long long> chat_weights;
+    {
+      std::ifstream cw(shared_ + "/cyime_english_weights.txt");
+      std::string line;
+      while (std::getline(cw, line)) {
+        if (!line.empty() && line.back() == '\r') line.pop_back();
+        if (line.empty() || line[0] == '#') continue;
+        const auto tab = line.find('\t');
+        if (tab == std::string::npos) continue;
+        const long long v = std::atoll(line.c_str() + tab + 1);
+        if (v > 0) chat_weights[LowerOf(line.substr(0, tab))] = v;
+      }
+    }
     // Make technical words available to the mixed pinyin search even without a model token.
-    for (const auto term : renyi::kTerms) weights[std::string(term)] = 10000;
+    for (const auto term : renyi::kTerms) {
+      const std::string s(term);
+      weights[s] = 10000;
+      chat_weights[s] = std::max<long long>(chat_weights[s], 50000);
+    }
     std::set<std::string> seen;
     auto add = [&](const std::string& text, const std::string& code, int) {
       if (text.size() < 2 || text.size() > kMaxWord || LowerOf(text) != code) return;
@@ -131,11 +149,15 @@ class Lexicon {
       word.text = text;
       const auto w = weights.find(code);
       word.weight = w == weights.end() ? 1 : w->second;
+      const auto cw = chat_weights.find(code);
+      word.chat_weight = cw == chat_weights.end() ? 0 : cw->second;
       word.caps = std::all_of(text.begin(), text.end(), [](char c) { return c >= 'A' && c <= 'Z'; });
       Insert(code, static_cast<int>(words_.size()));
       words_.push_back(word);
     };
-    for (const auto term : renyi::kTerms) add(std::string(term), std::string(term), 10000);
+    for (size_t idx = 0; idx < sizeof(renyi::kTerms) / sizeof(renyi::kTerms[0]); ++idx) {
+      add(std::string(renyi::kDisplayTerms[idx]), std::string(renyi::kTerms[idx]), 10000);
+    }
     ReadDict("en_dicts/en.dict.yaml", add);
     ReadDict("en_dicts/en_ext.dict.yaml", add);
     ReadDict("cyime_english.dict.yaml", add);
@@ -528,6 +550,18 @@ class MixedTranslator : public Translator {
         return term;
       }
     }
+    if (keys_.merged && !separated && engine_->context()->get_property("cyime_aux").empty()) {
+      auto merged_term = renyi::MatchMergedTerm(input, keys_.letters);
+      if (!merged_term.empty()) {
+        std::set<size_t> full0;
+        int tail0 = -1;
+        Reach(*dict->prism(), dict->primary_table().get(), input, raw, 0, &full0, &tail0);
+        auto term = New<MixedCandidate>(segment.start, segment.start + n, merged_term, 0.0, tail0, false,
+                                        false, true);
+        term->set_preedit(merged_term);
+        return term;
+      }
+    }
     if (separated) return ExplicitPieces(input, raw, segment, model);
     if (!keys_.merged && n >= 5) {
       const auto shift = input.find_last_of("ABCDEFGHIJKLMNOPQRSTUVWXYZ");
@@ -589,6 +623,7 @@ class MixedTranslator : public Translator {
       std::string preedit;
       const std::vector<WholeSpan>* wholes = nullptr;
       bool partial_tail = false;
+      double fallback_score = 0.0;
     };
     auto rank = [](const Entry& e) { return e.chain.score - e.extra; };
     std::vector<std::vector<Entry>> beams((n + 1) * 4);
@@ -609,9 +644,11 @@ class MixedTranslator : public Translator {
             std::vector<Token> tokens;
             Tokenize(model, option.text, &tokens, option.wholes);
             Extend(model, tokens, &x.chain);
+          } else {
+            x.chain.score += option.fallback_score;
           }
           to->push_back(std::move(x));
-          if (!model) break;  // no model: the first reading of each part
+          if (!model) break;  // no model: the highest-priority reading of each part
         }
       }
       std::stable_sort(to->begin(), to->end(), [&](const Entry& x, const Entry& y) { return rank(x) > rank(y); });
@@ -630,11 +667,16 @@ class MixedTranslator : public Translator {
           const double cost = keys_.merged && full[at].count(span.first) ? kPinyinWordMerged : 0.0;
           const std::string raw_word = raw.substr(at, span.first - at);
           for (int w : span.second) {
-            const std::string wt = WordText(input, at, span.first, Lexicon::Get().word(w));
+            const auto& word = Lexicon::Get().word(w);
+            const std::string wt = WordText(input, at, span.first, word);
+            const std::string wt_lower = LowerOf(wt);
             // Keep a long name such as wireguard intact instead of splitting it into wire + guard.
-            const bool technical = !keys_.merged && raw_word.size() >= 5 &&
-                !renyi::LiteralTerms(raw_word, LowerOf(raw_word)).empty();
-            options.push_back({wt, technical ? cost - 5.0 : cost, keys_.merged ? raw_word : wt});
+            const bool technical = raw_word.size() >= 5 && !renyi::LiteralTerms(wt_lower, wt_lower).empty();
+            const double weight_bonus = word.chat_weight > 0
+                ? std::log(static_cast<double>(word.chat_weight) + 1.0)
+                : (word.weight > 1 ? std::log(static_cast<double>(word.weight)) * 0.6 : -4.0);
+            const double fb = 2.0 * static_cast<double>(span.first - at) + weight_bonus - 6.0;
+            options.push_back({wt, technical ? cost - 5.0 : cost, keys_.merged ? raw_word : wt, nullptr, false, fb});
           }
           add(from, options, &beams[to]);
         }
@@ -657,7 +699,7 @@ class MixedTranslator : public Translator {
           for (size_t i = 0; i < readings->size(); ++i) {
             const auto& r = (*readings)[i];
             options.push_back({r.text, kReadingRank * i + (end.second ? kPartialTail : r.spelt_in_full ? 0.0 : kInexact),
-                               r.preedit, &r.wholes, end.second});
+                               r.preedit, &r.wholes, end.second, 1.5 * static_cast<double>(len)});
           }
           add(from, options, &beams[to]);
         }
@@ -840,6 +882,14 @@ class MixedTranslator : public Translator {
         std::stable_sort(words.begin(), words.end(), [&](int x, int y) {
           return Unigram(model, lexicon.word(x).text) > Unigram(model, lexicon.word(y).text);
         });
+      } else {
+        std::stable_sort(words.begin(), words.end(), [&](int x, int y) {
+          const auto& wx = lexicon.word(x);
+          const auto& wy = lexicon.word(y);
+          if (wx.chat_weight != wy.chat_weight) return wx.chat_weight > wy.chat_weight;
+          if (wx.weight != wy.weight) return wx.weight > wy.weight;
+          return wx.caps && !wy.caps;
+        });
       }
       if (words.size() > 3) words.resize(3);
       out->push_back({f.first, words});
@@ -854,7 +904,8 @@ class MixedTranslator : public Translator {
 
   // Which dictionary words count inside Chinese: two letters only for kTwoLetter or capitals typed as such; three
   // letters and more when explicitly capitalized, the model knows the word, it ranks among the top 10000, or it is an
-  // acronym or a name with a capital inside. Without the model every listed word counts from three letters.
+  // acronym or a name with a capital inside. Without the model, merged layouts still require a common/known word so
+  // obscure 3-letter words never drown out mixed Chinese-English sentences.
   bool Admitted(const std::string& input, size_t start, size_t end, const Word& word,
                 const T9NgramModel* model) const {
     const size_t length = end - start;
@@ -863,15 +914,19 @@ class MixedTranslator : public Translator {
     // Merged keys spell several letters per key: two keys spell too many words to count any.
     if (length == 2) return !keys_.merged && (kTwoLetter.count(LowerOf(word.text)) || (typed_caps && word.caps));
     if (typed_caps) return true;
-    if (!model) return true;
+    // A capital inside the word (WeChat, iPhone, GitHub, WireGuard): a name the list holds on purpose.
+    const bool inner_caps = std::any_of(word.text.begin() + 1, word.text.end(), [](char c) { return c >= 'A' && c <= 'Z'; });
+    if (!model) {
+      if (!keys_.merged) return true;
+      return word.weight > 1 || word.chat_weight > 0 || word.caps || inner_caps;
+    }
     // A single Shift also signals an English dictionary word (wodeGit). On merged layouts an uppercase
     // code can be a group of letters, and carries no such intent. Don't split across another capital.
     if (!keys_.merged && input[start] >= 'A' && input[start] <= 'Z' &&
         std::all_of(input.begin() + start + 1, input.begin() + end, [](char c) { return c >= 'a' && c <= 'z'; }))
       return true;
-    // A capital inside the word (WeChat, iPhone, GitHub): a name the list holds on purpose.
-    const bool inner_caps = std::any_of(word.text.begin() + 1, word.text.end(), [](char c) { return c >= 'A' && c <= 'Z'; });
-    return word.weight > 1 || word.caps || inner_caps || EnglishId(model, word.text) != T9NgramModel::kUnseen;
+    return word.weight > 1 || word.chat_weight > 0 || word.caps || inner_caps ||
+           EnglishId(model, word.text) != T9NgramModel::kUnseen;
   }
 
   // The word as written in the dictionary, or as typed when typed with capitals (DNA typed DNA).
@@ -1217,7 +1272,12 @@ class MixedOrder : public Filter {
       }
       if (explicit_aux || direct_aux_char) place = 1;
     }
-    if (place >= 0) head.insert(head.begin() + std::min<size_t>(place, head.size()), mixed);
+    if (place >= 0) {
+      head.erase(std::remove_if(head.begin(), head.end(), [&](const an<Candidate>& c) {
+        return c && c->text() == mixed->text() && c->start() == mixed->start() && c->end() == mixed->end();
+      }), head.end());
+      head.insert(head.begin() + std::min<size_t>(place, head.size()), mixed);
+    }
     return Rejoin(head, translation);
   }
 

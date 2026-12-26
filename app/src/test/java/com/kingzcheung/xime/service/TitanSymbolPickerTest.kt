@@ -55,4 +55,17 @@ class TitanSymbolPickerTest {
         assertEquals(",", ascii.highlightedSymbol)
         assertEquals("?", ascii.pickDigit(3).first)
     }
+
+    @Test fun wrapPagingSupportsTabForwardAndBackward() {
+        var state = TitanSymbolPickerState().open(ascii = false)
+        // Shift+Tab from page 0 wraps to last page.
+        state = state.pageBy(-1, wrap = true)
+        assertEquals(state.pageCount - 1, state.page)
+        assertEquals(0, state.highlightIndex)
+
+        // Tab from last page wraps back to page 0.
+        state = state.pageBy(1, wrap = true)
+        assertEquals(0, state.page)
+        assertEquals(0, state.highlightIndex)
+    }
 }
