@@ -344,6 +344,9 @@ internal object VolcengineSpeechApi {
             this(client, baseUrl, appId, apiKey, model, httpError, "", onPartial)
 
         private val url = endpoint(baseUrl)
+        internal val officialStream = PersonalHotwords.allowed(url)
+        @Volatile internal var finalHasText = false
+            private set
         private val headers = headers(appId, apiKey, resourceId(model, url), UUID.randomUUID().toString())
         private val lock = Any()
         private val pending = ByteArrayOutputStream()
@@ -441,8 +444,14 @@ internal object VolcengineSpeechApi {
                 }
                 if (frame.type != FULL_SERVER_RESPONSE) return
                 // 中间结果只在有字时更新，最后一条万一是空的也不丢前面认出的字。
-                val changed = resultText(frame.json)?.takeIf { it.isNotEmpty() && it != latestTranscript }?.also { latestTranscript = it } != null
-                if (frame.last) { end(latestTranscript, null); webSocket.close(1000, null) }
+                val responseText = resultText(frame.json).orEmpty()
+                val changed = responseText.isNotBlank() && responseText != latestTranscript
+                if (changed) latestTranscript = responseText
+                if (frame.last) {
+                    finalHasText = responseText.isNotBlank()
+                    end(latestTranscript, null)
+                    webSocket.close(1000, null)
+                }
                 else if (changed) onPartial(latestTranscript)
             }
 

@@ -288,6 +288,20 @@ object OnlineSpeechApi {
      * 火山引擎(豆包)双向流式地址：这次录音边说边发、边出字（[VolcengineSpeechApi.LiveSession]）。
      * 其他接口、没填密钥或密钥有多余文字时为 null：照旧录完整段上传，错误由 [transcribe] 报。
      */
+    // 只保留最近一次的来源和时间。测试静音、取消、空结果都不写入。
+    internal fun rememberSource(context: Context, source: VoiceSource) {
+        prefs(context)?.edit()?.putString("last_source", source.name)
+            ?.putLong("last_source_time", System.currentTimeMillis())?.apply()
+    }
+
+    internal fun lastSource(context: Context): String? {
+        val p = prefs(context) ?: return null
+        val name = p.getString("last_source", null)
+        val source = VoiceSource.entries.firstOrNull { it.name == name } ?: return null
+        val time = android.text.format.DateFormat.format("MM-dd HH:mm:ss", p.getLong("last_source_time", 0L))
+        return "$time  ${source.title}"
+    }
+
     fun personalHotwords(context: Context): String = prefs(context)?.getString("personal_hotwords", "").orEmpty()
 
     fun savePersonalHotwords(context: Context, value: String) {
@@ -439,6 +453,10 @@ class OnlineApiAsrBackend(
     override val name: String = "在线语音"
     override val finishTimeoutMs: Long = 30_000L
 
+    @Volatile internal var resultSource: VoiceSource? = null
+        private set
+    internal val isVolcLive get() = live?.officialStream == true
+
     /** 接口给的文字自带标点；本地补识别的那段没有。 */
     @Volatile private var keepsPunctuation = false
     override val resultKeepsPunctuation: Boolean get() = keepsPunctuation
@@ -468,13 +486,13 @@ class OnlineApiAsrBackend(
         this.language = language
         audio.reset()
         live?.cancel()
-        val official = PersonalHotwords.allowed(OnlineSpeechApi.config(context).baseUrl)
-        RenyiVoiceIndicator.label.value = if (official) "火山连接中" else "在线语音"
-        live = OnlineSpeechApi.liveSession(context) { text ->
-            if (official) RenyiVoiceIndicator.label.value = "火山实时"
-            onPartial?.invoke(text)
+        resultSource = null
+        live = OnlineSpeechApi.liveSession(context) { text -> onPartial?.invoke(text) }
+        RenyiVoiceIndicator.label.value = when {
+            isVolcLive -> "火山连接中"
+            live == null -> "在线整段"
+            else -> "在线语音"
         }
-        if (live == null) RenyiVoiceIndicator.label.value = "在线整段"
         onState?.invoke(RecognitionState.LISTENING)
         return true
     }
@@ -493,12 +511,19 @@ class OnlineApiAsrBackend(
         if (pcm.isEmpty()) { session?.cancel(); onState?.invoke(RecognitionState.IDLE); return }
         onState?.invoke(RecognitionState.PROCESSING)
         (session?.let { runCatching { it.finish() } } ?: OnlineSpeechApi.transcribe(context, pcm, language))
-            .onSuccess { keepsPunctuation = true; onResult?.invoke(it); onState?.invoke(RecognitionState.IDLE) }
+            .onSuccess {
+                resultSource = if (it.isBlank()) null else VoiceSource.online(
+                    session?.officialStream == true, session?.finalHasText ?: true)
+                keepsPunctuation = true
+                onResult?.invoke(it)
+                onState?.invoke(RecognitionState.IDLE)
+            }
             .onFailure { error ->
                 RenyiVoiceIndicator.label.value = "本地补识别"
                 val localText = recognizeLocally(pcm)
                 val preview = session?.latestTranscript.orEmpty()
                 if (localText != null || preview.isNotBlank()) {
+                    resultSource = VoiceSource.interrupted(session?.officialStream == true, localText != null)
                     keepsPunctuation = localText == null
                     onResult?.invoke(localText ?: preview)
                     onState?.invoke(RecognitionState.IDLE)

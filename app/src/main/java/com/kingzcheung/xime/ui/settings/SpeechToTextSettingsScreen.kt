@@ -499,6 +499,9 @@ internal fun OnlineSpeechApiSection(onUseLocalChanged: (Boolean) -> Unit = {}) {
     }
     SettingsSection(title = "在线语音") {
         Column(Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            val lastSource = remember(tick) { api.lastSource(context) }
+            Text("最近一次识别  " + (lastSource ?: "暂无结果"),
+                style = MaterialTheme.typography.titleSmall, modifier = Modifier.testTag("voice-last-source"))
             TextButton(onClick = { voiceImport.launch(arrayOf("*/*")) }) { Text("从 Termux 导入火山配置") }
             Box {
                 androidx.compose.material3.OutlinedButton(onClick = { menu = true }, enabled = !testing) {

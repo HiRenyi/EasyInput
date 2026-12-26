@@ -10,6 +10,7 @@ import com.kingzcheung.xime.settings.SettingsPreferences
 import com.kingzcheung.xime.settings.InputLanguage
 import com.kingzcheung.xime.speech.RecognitionState
 import com.kingzcheung.xime.speech.SpeechRecognitionManager
+import com.kingzcheung.xime.speech.VoiceSource
 import com.kingzcheung.xime.speech.SpeechSegment
 import com.kingzcheung.xime.speech.VoiceTextCorrector
 import org.junit.After
@@ -349,6 +350,31 @@ class VoiceRecognitionHandlerFinishTest {
         val callback = argumentCaptor<(List<SpeechSegment>, Boolean) -> Unit>()
         verify(mockManager).segmentedTextCallback = callback.capture()
         callback.firstValue(parts.toList(), false)
+    }
+
+    @Test fun actualSourceSurvivesReleaseAndClearsOnNextRecording() {
+        handler.startRecognition()
+        onPartial("预览")
+        handler.finishRecognition()
+        segmentedResult(SpeechSegment("改写后", InputLanguage.CHINESE, true, source = VoiceSource.VOLC_FINAL))
+        assertEquals("火山引擎 · 已收到定稿", currentState.voiceNotice)
+        handler.startRecognition()
+        assertEquals(null, currentState.voiceNotice)
+        onPartial("预览")
+        handler.finishRecognition()
+        segmentedCallback!!.invoke(listOf(SpeechSegment("本地结果", InputLanguage.CHINESE, false,
+            source = VoiceSource.VOLC_FALLBACK)), false)
+        assertEquals("火山未定稿 · 已用本地识别", currentState.voiceNotice)
+    }
+
+    @Test fun timeoutOnlyReportsPreviewAndIgnoresLateFinal() {
+        handler.startRecognition()
+        segmentedCallback!!.invoke(listOf(SpeechSegment("预览", InputLanguage.CHINESE, false,
+            source = VoiceSource.VOLC_PREVIEW)), true)
+        handler.finishRecognition()
+        runTimeouts()
+        segmentedResult(SpeechSegment("较晚到达", InputLanguage.CHINESE, true, source = VoiceSource.VOLC_FINAL))
+        assertEquals("火山引擎 · 仅保留实时字幕", currentState.voiceNotice)
     }
 
     @Test fun mixedOnlineAndFallbackSegmentsRespectTheirOwnPunctuation() {

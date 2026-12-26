@@ -102,6 +102,26 @@ class VolcengineLiveSessionTest {
         assertTrue(partials.isEmpty())
     }
 
+    @Test fun emptyFinalKeepsPreviewWithoutClaimingServerFinalText() {
+        server.replies = { i, last ->
+            if (last) serverFrame("", -(i + 1), true) else serverFrame("预览", i + 1)
+        }
+        val session = VolcengineSpeechApi.LiveSession(client, "ws://127.0.0.1:${server.port}/api/v3/sauc/bigmodel", "", "test", "",
+            { _, _ -> "HTTP" }) {}
+        session.feed(ByteArray(api.PACKET_BYTES + 2))
+        assertEquals("预览", session.finish(5000))
+        assertFalse(session.officialStream)
+        assertFalse(session.finalHasText)
+        assertEquals(VoiceSource.VOLC_PREVIEW, VoiceSource.online(true, session.finalHasText))
+    }
+
+    @Test fun localFallbackAndServerResultsAreDistinct() {
+        assertEquals(VoiceSource.VOLC_FINAL, VoiceSource.online(true, true))
+        assertEquals(VoiceSource.ONLINE, VoiceSource.online(false, true))
+        assertEquals(VoiceSource.VOLC_PREVIEW, VoiceSource.interrupted(true, false))
+        assertEquals(VoiceSource.VOLC_FALLBACK, VoiceSource.interrupted(true, true))
+    }
+
     @Test fun officialAsyncRequestPreservesRevisedFinalTextOnTheWire() {
         val official = "wss://openspeech.bytedance.com/api/v3/sauc/bigmodel_async"
         val localClient = client.newBuilder().addInterceptor { chain ->
@@ -116,7 +136,10 @@ class VolcengineLiveSessionTest {
         }
         session.feed(ByteArray(api.PACKET_BYTES + 2))
         assertTrue(partial.await(5, TimeUnit.SECONDS))
+        assertTrue(session.officialStream)
+        assertFalse(session.finalHasText)
         assertEquals("周五开会了吗？", session.finish(5000))
+        assertTrue(session.finalHasText)
         val fields = server.request!!.getJSONObject("request")
         assertTrue(fields.getBoolean("enable_nonstream"))
         assertTrue(fields.getBoolean("show_utterances"))
@@ -245,6 +268,11 @@ class VolcengineLiveSessionTest {
         backend.stop()
         assertEquals(if (withPreview) listOf("明天见", preview) else emptyList<String>(), partials.toList())
         assertEquals(listOfNotNull(expected), finals)
+        assertEquals(when {
+            expected == null -> null
+            expectedServerPunctuation -> VoiceSource.ONLINE_PREVIEW
+            else -> VoiceSource.FALLBACK
+        }, backend.resultSource)
         assertEquals(expectedServerPunctuation, backend.resultKeepsPunctuation)
         assertEquals(if (expected == null) 1 else 0, errors.size)
         assertEquals(if (expected == null) 0 else 1, notices.size)

@@ -3187,7 +3187,9 @@ fun KeyboardView(
 
         // 下面三块盖在键盘上的提示（语音没起来、方案还在加载、正在加载词库）各自是单独的函数：写在这个大 lambda 里
         // 它在正式包里会超过 256 个寄存器，R8 会写错指令（见 proguard-rules.pro）。
-        state.voiceNotice?.let { notice -> KeyboardVoiceNoticeLayer(notice, keyTextColor, keyboardBgColor, keyboardContext) }
+        (state.voiceNotice ?: voiceSourceHint(state.voiceRecognitionState, state.isVoiceMode))?.let { notice ->
+            KeyboardVoiceNoticeLayer(notice, keyTextColor, keyboardBgColor, keyboardContext)
+        }
         state.forgetUndoMessage?.let { message ->
             KeyboardForgetUndoLayer(
                 message,
@@ -4254,6 +4256,19 @@ private fun KeyboardBottomRowHost(
 }
 
 /** 语音没起来时盖在键盘顶上的一行提示；原因是模型没下载或坏了时点它直接打开 设置 → 语音转文本（11-25 用户）。 */
+@Composable
+internal fun voiceSourceHint(state: com.kingzcheung.xime.speech.RecognitionState, inVoiceMode: Boolean): String? {
+    if (state != com.kingzcheung.xime.speech.RecognitionState.LISTENING &&
+        !(state == com.kingzcheung.xime.speech.RecognitionState.PROCESSING && inVoiceMode)) return null
+    return when (val label = com.kingzcheung.xime.speech.RenyiVoiceIndicator.label.value) {
+        "火山连接中" -> "火山引擎 · 等待返回文字"
+        "火山实时" -> "火山引擎 · 已收到实时字幕"
+        "本地识别" -> "本地模型 · 正在识别"
+        "本地补识别" -> "在线未定稿 · 正在尝试本地识别"
+        else -> "语音输入 · $label"
+    }
+}
+
 @Composable
 private fun androidx.compose.foundation.layout.BoxScope.KeyboardVoiceNoticeLayer(
     notice: String, keyTextColor: Color, keyboardBgColor: Color, keyboardContext: android.content.Context,

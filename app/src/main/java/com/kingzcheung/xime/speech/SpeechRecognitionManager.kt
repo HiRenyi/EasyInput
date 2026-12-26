@@ -24,6 +24,7 @@ internal data class SpeechSegment(
     val language: InputLanguage,
     val serverPunctuation: Boolean,
     val localStopFinal: Boolean = false,
+    val source: VoiceSource? = null,
 )
 
 class SpeechRecognitionManager(
@@ -482,8 +483,8 @@ class SpeechRecognitionManager(
         // 1.15.40～1.15.50 装过「在线语音」插件的人：设置搬回内置（只搬一次）。
         OnlineSpeechApi.migrateFromPlugin(context)
         if (OnlineSpeechApi.isSelected(context) && OnlineSpeechApi.isConfigured(context)) {
-            return OnlineApiAsrBackend(context, localFallback = { AsrBackendFactory.create(context) },
-                onNotice = { message -> mainHandler.post { noticeCallback?.invoke(message) } })
+            // The accepted segment carries its own fallback notice, scoped to this session.
+            return OnlineApiAsrBackend(context, localFallback = { AsrBackendFactory.create(context) })
         }
         val enabledPlugins = ExtensionManager.getEnabledAsrPlugins(context)
         if (enabledPlugins.isEmpty()) return null
@@ -630,6 +631,12 @@ class SpeechRecognitionManager(
                     text = text.trim(),
                     language = language,
                     serverPunctuation = !partial && currentBackend.resultKeepsPunctuation,
+                    source = when {
+                        currentBackend.isLocalBackend -> VoiceSource.LOCAL
+                        currentBackend !is OnlineApiAsrBackend -> null
+                        partial -> VoiceSource.online(currentBackend.isVolcLive, false)
+                        else -> currentBackend.resultSource
+                    },
                     localStopFinal = !partial && finishingBackend && currentBackend.isLocalBackend,
                 )
                 val result = if (segment.text.isEmpty()) prefix else prefix + segment
@@ -637,6 +644,9 @@ class SpeechRecognitionManager(
                 if (switching) return
                 postForSession(session) {
                     if (!active || cancelRequested) return@postForSession
+                    if (partial && segment.source == VoiceSource.VOLC_PREVIEW && segment.text.isNotBlank() && !finishingBackend) {
+                        RenyiVoiceIndicator.label.value = "火山实时"
+                    }
                     val segmented = segmentedTextCallback
                     if (segmented != null) segmented(result, partial)
                     else (if (partial) partialResultCallback else resultCallback)?.invoke(result.joinToString(" ") { it.text })

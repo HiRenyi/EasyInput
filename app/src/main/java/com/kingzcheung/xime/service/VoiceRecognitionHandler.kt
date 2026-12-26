@@ -9,6 +9,8 @@ import android.view.inputmethod.InputConnection
 import android.widget.Toast
 import com.kingzcheung.xime.BuildConfig
 import com.kingzcheung.xime.plugin.ExtensionManager
+import com.kingzcheung.xime.speech.VoiceSource
+import com.kingzcheung.xime.speech.RenyiVoiceIndicator
 import com.kingzcheung.xime.speech.AsrBackendFactory
 import com.kingzcheung.xime.speech.CorrectionGuard
 import com.kingzcheung.xime.speech.RecognitionState
@@ -200,7 +202,10 @@ class VoiceRecognitionHandler(
         }
 
         val providerName = resolveProviderName()
-        onStateChanged(getState().copy(voicePluginName = providerName))
+        mainHandler.removeCallbacks(clearVoiceNotice)
+        lastPartialSource = null
+        RenyiVoiceIndicator.label.value = "准备中"
+        onStateChanged(getState().copy(voicePluginName = providerName, voiceNotice = null))
 
         // 转换表第一次用要从文件加载：开始说话时在后台先载好，第一个临时结果不在主线程等。
         if (!traditionalWarmed && language == InputLanguage.CHINESE) traditionalConverter()?.let { convert ->
@@ -309,6 +314,14 @@ class VoiceRecognitionHandler(
     private val toolbarText = StreamingVoiceText()
     private var lastToolbarFinal = ""
     private var toolbarSentencePrefix: String? = null
+    private var lastPartialSource: VoiceSource? = null
+
+    private fun reportSource(source: VoiceSource?) {
+        if (source == null) return
+        if (!IncognitoState.active) com.kingzcheung.xime.speech.OnlineSpeechApi.rememberSource(context, source)
+        showVoiceNotice(source.title)
+    }
+
     private var lastPartialText = ""
     private var lastAmplitudeUpdate = 0L
     private var smoothedAmplitude = 0f
@@ -584,6 +597,7 @@ class VoiceRecognitionHandler(
         // 超时未收到最终结果：提交已收到的部分结果兜底（会话已丢弃时内部直接跳过）
         // A transport timeout is not an empty recognition result. Preserve the visible
         // partial; the recognizer language was already validated at session start.
+        if (lastPartialText.isNotBlank()) reportSource(lastPartialSource)
         // commitPendingOnRelease also rejects late finals after this fallback.
         commitPendingOnRelease()
         onVoiceComplete()
@@ -682,6 +696,8 @@ class VoiceRecognitionHandler(
         }
 
         val cleanText = normalizeResult(text, parts, isFinal = true)
+        if (cleanText.isNotBlank()) reportSource(parts?.lastOrNull()?.source)
+        else if (lastPartialText.isNotBlank() && !SettingsPreferences.isSttUseLocal(context)) reportSource(lastPartialSource)
         remoteSink?.let { sink ->
             // 隔空输入：整句发到电脑；规则同本机上屏（错误文字不发，工具栏模式 stop 时重发的上一句只发一次）。
             val error = text.trimStart().startsWith("错误:") || text.trimStart().startsWith("错误：")
@@ -893,6 +909,7 @@ class VoiceRecognitionHandler(
         if (sessionAbandoned || suppressDuplicateFinal) return
         val cleanText = normalizeResult(text, parts)
         if (cleanText == lastPartialText) return
+        lastPartialSource = parts?.lastOrNull()?.source
         lastPartialText = cleanText
 
         val ic = getInputConnection()
