@@ -146,6 +146,8 @@ internal fun HardwareKeyboardToolbar(
     /** Windows 同款设置齿轮按钮；null 时隐藏。 */
     onOpenSettings: (() -> Unit)? = null,
     /** 用户自定义的快捷符号列表，点按直接上屏。 */
+    onTitanStroke: ((Char) -> Unit)? = null,
+    onTitanUndo: (() -> Unit)? = null,
     titanRow: Boolean = false,
     customSymbols: List<String> = emptyList(),
     /** 收起态仍保留显示自定义快捷符号。 */
@@ -542,8 +544,19 @@ internal fun HardwareKeyboardToolbar(
                 }
             }
             val keyboardButtonSize = if (collapseTools) 36.dp else 44.dp
-            if (numbersOnly) {
+            var showDigits by remember(onTitanStroke != null) { mutableStateOf(false) }
+            if (numbersOnly && voiceActive && onVoice != null) {
+                Box(Modifier.width(stripWidth).height(44.dp).clickable(onClick = onVoice)
+                    .testTag("titan-voice-stop"), contentAlignment = Alignment.Center) {
+                    Text("正在听写 · 点此结束", color = accentColor, fontSize = 16.sp)
+                }
+            } else if (numbersOnly && onTitanStroke != null && !showDigits) {
+                TitanStrokeStrip(stripWidth, protectedContentColor, accentColor, onTitanStroke, onTitanUndo) { showDigits = true }
+            } else if (numbersOnly) {
                 Row(Modifier.width(stripWidth).testTag("titan-number-row")) {
+                    if (onTitanStroke != null) HardwareToolbarSymbolAction("笔", accentColor, modifier = Modifier.weight(1f)) {
+                        showDigits = false
+                    }
                     for (sym in customSymbols) {
                         HardwareToolbarSymbolAction(sym, protectedContentColor, modifier = Modifier.weight(1f)) {
                             onCommitSymbol?.invoke(sym)
@@ -876,3 +889,41 @@ private fun HardwareToolbarStatus(text: String, color: Color) {
 
 /** 候选长条在此宽度以下（手机竖屏）把表情、剪贴板、语音收进「更多」。 */
 internal fun hardwareCandidateStripIsCompact(stripWidthDp: Float): Boolean = stripWidthDp < 560f
+
+@Composable
+private fun TitanStrokeStrip(width: Dp, content: Color, accent: Color, stroke: (Char) -> Unit,
+    undo: (() -> Unit)?, digits: () -> Unit) {
+    val ink = remember { androidx.compose.runtime.mutableStateListOf<Offset>() }
+    var origin by remember { mutableStateOf(Offset.Zero) }
+    Row(Modifier.width(width).height(44.dp).testTag("titan-stroke-row"),
+        horizontalArrangement = Arrangement.spacedBy(3.dp), verticalAlignment = Alignment.CenterVertically) {
+        Box(Modifier.weight(1f).height(44.dp).clickable(onClick = digits)
+            .testTag("titan-digits"), contentAlignment = Alignment.Center) {
+            Text("123", color = accent, fontSize = 15.sp, fontWeight = FontWeight.Medium)
+        }
+        Box(Modifier.weight(5f).height(44.dp).testTag("titan-ink")
+            .onGloballyPositioned { origin = it.localToRoot(Offset.Zero) }
+            .candidateStrokeGesture(true, { stroke(it.lowercaseChar()) },
+                onInk = { if (it == null) ink.clear() else ink.add(it - origin) })) {
+            Row(Modifier.fillMaxSize(), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                "hspnz".forEachIndexed { index, code ->
+                    val label = listOf("横", "竖", "撇", "点", "折")[index]
+                    Box(Modifier.weight(1f).height(44.dp).clip(RoundedCornerShape(8.dp))
+                        .background(content.copy(alpha = .08f))
+                        .clickable(role = Role.Button) { stroke(code) }
+                        .semantics { contentDescription = "筛选$label" }.testTag("titan-stroke-$code"),
+                        contentAlignment = Alignment.Center) {
+                        androidx.compose.foundation.Canvas(Modifier.size(21.dp)) { drawStroke(code.toString(), content, .14f) }
+                    }
+                }
+            }
+            androidx.compose.foundation.Canvas(Modifier.fillMaxSize()) {
+                for (i in 1 until ink.size) drawLine(accent, ink[i-1], ink[i], 3.dp.toPx(), androidx.compose.ui.graphics.StrokeCap.Round)
+            }
+        }
+        Box(Modifier.weight(1f).height(44.dp).clickable(enabled = undo != null) { undo?.invoke() }
+            .semantics { contentDescription = "撤销上一笔" }.testTag("titan-undo"), contentAlignment = Alignment.Center) {
+            Text("撤笔", color = if (undo != null) accent else content.copy(alpha = .45f), fontSize = 14.sp, maxLines = 1)
+        }
+    }
+}

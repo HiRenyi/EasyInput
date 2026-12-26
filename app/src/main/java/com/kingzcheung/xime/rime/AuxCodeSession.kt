@@ -13,23 +13,32 @@ package com.kingzcheung.xime.rime
 internal class AuxCodeSession {
     data class Condition(val offset: Int, val codes: String)
 
-    // 手写笔画只筛当前候选的首字。和按音节位置设置的声调、形码分开。
-    private var firstStrokes = ""
-    val filteringFirst get() = firstStrokes.isNotEmpty()
+    // 第一划时锁定分音。筛掉首选、甚至筛空后，后续笔画仍按原来的顺序落位。
+    private var drawn = ""
+    private var ends = emptyList<Int>()
+    val filteringFirst get() = drawn.isNotEmpty()
 
-    fun drawStroke(input: String, stroke: Char): Boolean {
+    private fun groups(): List<String> {
+        val width = ends.size.coerceAtLeast(1)
+        val slots = List(minOf(width, drawn.length)) { StringBuilder() }
+        drawn.forEachIndexed { index, c -> slots[index % width].append(c) }
+        return slots.map { it.toString() }
+    }
+
+    fun drawStroke(input: String, stroke: Char, syllables: () -> List<Int> = { emptyList() }): Boolean {
         if (input.isEmpty() || stroke !in "HSPNZ") return false
         prune(input)
         close()
         snapshot = input
-        firstStrokes += stroke
+        if (drawn.isEmpty()) ends = syllables().toList()
+        drawn += stroke
         return true
     }
 
     // Rime 分段选字后原始编码可能完全不变，因此不能只靠 prune(input)。
     fun finishSelection(): Boolean {
         if (!filteringFirst) return false
-        firstStrokes = ""
+        drawn = ""; ends = emptyList()
         return true
     }
 
@@ -50,7 +59,7 @@ internal class AuxCodeSession {
     /** 只有键上划下 / 笔画行点下的笔画（横竖撇点折），没开着补码：辅助码开关都关着时也要留到上屏。 */
     fun strokesOnly(): Boolean = openOffset == null && conditions.all { c -> c.codes.all { it in "HSPNZ" } }
 
-    fun reset() { firstStrokes = ""; conditions.clear(); snapshot = ""; openOffset = null; autoClosedOffset = null }
+    fun reset() { finishSelection(); conditions.clear(); snapshot = ""; openOffset = null; autoClosedOffset = null }
 
     /** 输入变了：去掉够不着或前面改过的条件。返回有没有变化。 */
     fun prune(input: String): Boolean {
@@ -149,7 +158,7 @@ internal class AuxCodeSession {
     fun backspace(input: String): Boolean {
         prune(input)
         if (filteringFirst && openOffset == null) {
-            firstStrokes = firstStrokes.dropLast(1)
+            drawn = drawn.dropLast(1)
             return true
         }
         val offset = openOffset ?: input.length.takeIf { end -> conditions.any { it.offset == end } } ?: return false
@@ -180,7 +189,12 @@ internal class AuxCodeSession {
     /** 交给引擎的条件（每行“位置\t对得上的字”）；码还没打、或一个字都对不上的条不写。 */
     fun spec(allowed: (String) -> String?): String = buildString {
         // ^ 由引擎按未确认片段的首字过滤，单字、词和整句走同一规则。
-        if (filteringFirst) append("^\t").append(allowed(firstStrokes).orEmpty())
+        if (filteringFirst) groups().forEachIndexed { index, codes ->
+            if (index > 0) append('\n')
+            append('^')
+            if (index > 0) append(ends[index])
+            append('\t').append(allowed(codes).orEmpty())
+        }
         for (c in conditions) {
             if (c.codes.isEmpty()) continue
             val chars = allowed(c.codes) ?: continue
@@ -197,7 +211,8 @@ internal class AuxCodeSession {
         }.toMutableList()
         if (openOffset != null && conditions.none { it.offset == openOffset }) parts += "_"
         if (filteringFirst) {
-            val drawn = "首字 " + firstStrokes.map(::glyph).joinToString("")
+            val drawn = if (ends.size < 2) "首字 " + drawn.map(::glyph).joinToString("")
+                else "逐字 " + groups().joinToString("·") { codes -> codes.map(::glyph).joinToString("") }
             if (parts.isEmpty()) return drawn
             parts.add(0, drawn)
         }
@@ -205,6 +220,17 @@ internal class AuxCodeSession {
     }
 
     companion object {
+        /** 直接使用引擎的绝对音节边界。没有完整首选时，只对规则双拼按两键一字兜底。 */
+        fun strokeEnds(input: String, bounds: IntArray, doublePinyin: Boolean): List<Int> {
+            val start = bounds.firstOrNull() ?: return emptyList()
+            if (start !in input.indices) return emptyList()
+            if (bounds.last() == input.length && (1 until bounds.size).all { bounds[it] > bounds[it - 1] })
+                return bounds.drop(1)
+            val tail = input.drop(start)
+            if (!doublePinyin || tail.length % 2 != 0 || tail.any { !it.isLetter() && it != ';' }) return emptyList()
+            return (start + 2..input.length step 2).toList()
+        }
+
         // 只在会话中用全角标记合并键点按，不能与精确左滑、笔画大写码混淆。
         fun isShape(code: Char) = code in 'a'..'z' || code in 'ａ'..'ｚ'
         fun mergedShape(letter: Char) = 'ａ' + (letter - 'a')

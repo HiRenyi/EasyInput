@@ -594,7 +594,7 @@ internal fun OnlineSpeechApiSection(onUseLocalChanged: (Boolean) -> Unit = {}) {
                     label = { Text("火山个人热词（$count）") },
                     supportingText = { Text("每行一词，常用词放前面。可粘贴词库的制表符分列内容，仅取第一列。使用火山实时识别时会发送这些词，最多 5000 个，首遍会截断。清空即停用。") },
                     minLines = 3, maxLines = 7,
-                    modifier = Modifier.fillMaxWidth().testTag("personal-volc-hotwords"),
+                    modifier = Modifier.settingsSearchAnchor("火山个人热词").fillMaxWidth().testTag("personal-volc-hotwords"),
                 )
             }
             if (expanded && !volcengine) {

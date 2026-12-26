@@ -11,6 +11,28 @@ class HardwareLanguageShortcutsTest {
     private fun down(key: Int, time: Long = 0, repeat: Int = 0, ctrl: Boolean = false, alt: Boolean = false,
         meta: Boolean = false, shifted: Boolean = false, settings: HardwareKeyboardOptions = options) =
         s.down(key, time, repeat, ctrl, alt, meta, shifted, settings)
+    @Test fun recordedSymReplacesAltHAndNeverRepeats() {
+        val binding = com.kingzcheung.xime.settings.VoiceShortcut(KEYCODE_SYM, 0)
+        val custom = options.copy(voiceShortcut = binding)
+        assertEquals(binding, com.kingzcheung.xime.settings.VoiceShortcut.decode(binding.encode()))
+        assertEquals(HardwareToolShortcut.MICROPHONE, down(KEYCODE_SYM, settings = custom).tool)
+        assertEquals(HardwareShortcutResult(consume = true), down(KEYCODE_SYM, repeat = 1, settings = custom))
+        assertTrue(s.up(KEYCODE_SYM, 55, false, custom).consume)
+        assertFalse(down(KEYCODE_H, alt = true, settings = custom).consume)
+        assertEquals(HardwareToolShortcut.MICROPHONE, down(KEYCODE_SYM, settings = custom).tool)
+    }
+
+    @Test fun customChordOverridesDigitLayerOnlyOnExactMatch() {
+        val binding = com.kingzcheung.xime.settings.VoiceShortcut(KEYCODE_J, 2)
+        val custom = options.copy(voiceShortcut = binding, toolShortcuts = false)
+        assertFalse(down(KEYCODE_J, settings = custom).consume)
+        assertFalse(down(KEYCODE_J, shifted = true, alt = true, settings = custom).consume)
+        assertEquals(HardwareToolShortcut.MICROPHONE,
+            s.down(KEYCODE_J, 5L, 0, false, true, false, false, custom, altTypesChar = true).tool)
+        for (text in listOf("$KEYCODE_A/0", "$KEYCODE_A/8", "$KEYCODE_SPACE/1", "$KEYCODE_POWER/0", "bad"))
+            assertNull(com.kingzcheung.xime.settings.VoiceShortcut.decode(text))
+    }
+
     @Test fun ctrlSpaceFiresOnceUntilRelease() {
         assertTrue(down(KEYCODE_SPACE, ctrl = true).switchLanguage)
         assertEquals(HardwareShortcutResult(consume = true), down(KEYCODE_SPACE, repeat = 1, ctrl = true))

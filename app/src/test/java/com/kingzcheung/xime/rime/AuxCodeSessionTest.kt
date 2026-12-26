@@ -212,6 +212,43 @@ class AuxCodeSessionTest {
         assertEquals("", AuxCodeTables.load(::asset, null).autoTable())
     }
 
+    @Test fun oneStrokePerSyllableThenWrapBackAndUndoInOrder() {
+        val s = AuxCodeSession()
+        val table = AuxCodeTables.load(::asset, null)
+        val input = "shijian"
+        val ends = AuxCodeSession.strokeEnds(input, intArrayOf(0, 3, 7), false)
+        assertEquals(listOf(3, 7), ends)
+        assertTrue(s.drawStroke(input, 'S') { ends })
+        assertTrue(s.drawStroke(input, 'N') { error("must keep original syllables") })
+        assertEquals("逐字 丨·丶", s.label())
+        val allowed = s.spec { table.allowed(it) }.lines()
+        assertTrue('时' in allowed[0] && '事' !in allowed[0])
+        assertTrue('间' in allowed[1] && '件' !in allowed[1])
+        s.drawStroke(input, 'Z')
+        s.drawStroke(input, 'S')
+        assertEquals("^\tSZ\n^7\tNS", s.spec { it })
+        assertTrue(s.backspace(input))
+        assertEquals("逐字 丨乛·丶", s.label())
+        assertTrue(s.finishSelection())
+        assertTrue(s.isEmpty)
+        s.drawStroke(input, 'N') { AuxCodeSession.strokeEnds(input, intArrayOf(3, 7), false) }
+        s.drawStroke(input, 'S')
+        assertEquals("^\tNS", s.spec { it })
+    }
+
+    @Test fun doublePinyinAfterSelectionUsesAbsolutePositionsAndEditingExpiresAllStrokes() {
+        val s = AuxCodeSession()
+        val input = "abcdefgh"
+        val ends = AuxCodeSession.strokeEnds(input, intArrayOf(2), true)
+        assertEquals(listOf(4, 6, 8), ends)
+        for (c in "HSNP") s.drawStroke(input, c) { ends }
+        assertEquals("^\tHP\n^6\tS\n^8\tN", s.spec { it })
+        assertTrue(s.prune(input + "i"))
+        assertTrue(s.isEmpty)
+        assertTrue(AuxCodeSession.strokeEnds("abc", intArrayOf(0), true).isEmpty())
+        assertTrue(AuxCodeSession.strokeEnds(input, intArrayOf(2, 6, 4, 8), false).isEmpty())
+    }
+
     @Test fun strokesFollowTheFirstUnconfirmedCharacterAcrossMultiplePicks() {
         val t = AuxCodeTables.load(::asset, null)
         val s = AuxCodeSession()

@@ -66,6 +66,8 @@ fun WebDavSettingsContent(onBack: () -> Unit) {
     var password by remember { mutableStateOf(saved.password) }
     var folder by remember { mutableStateOf(saved.folder.ifBlank { WebDav.DEFAULT_FOLDER }) }
     var configured by remember { mutableStateOf(saved.configured) }
+    var syncMessage by remember { mutableStateOf<String?>(null) }
+    var syncPhrase by remember { mutableStateOf("") }
     var includePersonal by remember { mutableStateOf(BackupChoices.includePersonal(context)) }
     var includeClipboardHistory by remember { mutableStateOf(BackupChoices.includeClipboardHistory(context)) }
     var busy by remember { mutableStateOf<String?>(null) }
@@ -186,6 +188,37 @@ fun WebDavSettingsContent(onBack: () -> Unit) {
                         }) { Text("保存并测试") }
                     }
                     if (busy == "test") Text("正在连接…", style = MaterialTheme.typography.bodySmall)
+                }
+            })
+
+            SettingsSection(title = "中文选词双向同步", content = {
+                Column(Modifier.settingsSearchAnchor("中文选词双向同步").fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text("先在两台手机保存同一个 HTTPS WebDAV 目录。每次手动同步，合并 2–6 字中文拼音词和选用次数，同词取较高次数。可能包含人名或短句。仅合并，不同步删除。")
+                    Text("请单独设置同步口令，两端输入相同口令。口令不保存，遗忘后无法解开云端文件。",
+                        style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    OutlinedTextField(syncPhrase, { if (it.length <= 256) syncPhrase = it },
+                        Modifier.fillMaxWidth().testTag("word-sync-phrase"), singleLine = true,
+                        label = { Text("同步口令（至少 12 个字符）") },
+                        visualTransformation = PasswordVisualTransformation(),
+                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password))
+                    val current = WebDav.Config(url.trim(), user.trim(), password, folder.trim().ifBlank { WebDav.DEFAULT_FOLDER })
+                    Button(enabled = busy == null && syncPhrase.length >= 12 && current.url.startsWith("https://"),
+                        onClick = {
+                            if (current != WebDav.config(context)) {
+                                syncMessage = "请先保存并测试当前服务器"
+                            } else {
+                                val phrase = syncPhrase.toCharArray()
+                                syncPhrase = ""
+                                syncMessage = null
+                                run("word-sync") {
+                                    syncMessage = withContext(Dispatchers.IO) {
+                                        com.kingzcheung.xime.webdav.WordSync.sync(context.applicationContext, current, phrase)
+                                    }
+                                    ""
+                                }
+                            }
+                        }) { Text(if (busy == "word-sync") "正在合并…" else "加密并双向同步") }
+                    syncMessage?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.primary) }
                 }
             })
 

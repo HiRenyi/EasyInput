@@ -3696,6 +3696,14 @@ class XimeInputMethodService : InputMethodService(), LifecycleOwner, SavedStateR
                                 fullWidthPunctuation = state.schemaSwitches.let { textCommit.isFullWidthPunctuation() } && !hardwareEnglish,
                                 punctuationEnabled = !hardwareEnglish,
                                 onOpenSettings = if (state.hardwareOptions.toolbarSettings) ({ startActivity(settingsActivityIntent(this@XimeInputMethodService)) }) else null,
+                                onTitanStroke = if (state.hardwareOptions.titanRow && state.hardwareOptions.titanStrokes &&
+                                    cand.isComposing && !hardwareEnglish && !state.isVoiceMode && !state.isAsciiMode &&
+                                    AuxCodeController.layoutSupports(state.inputProfile)) ({ code ->
+                                    keyboardCallbacks?.onKeyPress(AuxCodeController.STROKE_FILTER_PREFIX + code, false)
+                                }) else null,
+                                onTitanUndo = if (cand.auxCodeLabel.isNotEmpty()) ({
+                                    keyboardCallbacks?.onKeyPress(AuxCodeController.STROKE_FILTER_PREFIX + "undo", false)
+                                }) else null,
                                 titanRow = state.hardwareOptions.titanRow,
                                 customSymbols = state.hardwareOptions.toolbarSymbols.ifEmpty {
                                     if (state.hardwareOptions.titanRow) com.kingzcheung.xime.settings.HardwareKeyboardPreferences.titanKeys else emptyList()
@@ -5151,6 +5159,14 @@ class XimeInputMethodService : InputMethodService(), LifecycleOwner, SavedStateR
             return true
         }
         val e = event ?: return super.onKeyDown(keyCode, event)
+        val binding = uiState.value.hardwareOptions.voiceShortcut
+        if (hasHardwareKeyboard && currentInputConnection != null &&
+            binding?.matches(keyCode, e.isCtrlPressed, e.isAltPressed, e.isMetaPressed, e.isShiftPressed) == true) {
+            val shortcut = hardwareLanguageShortcuts.down(keyCode, e.eventTime, e.repeatCount,
+                e.isCtrlPressed, e.isAltPressed, e.isMetaPressed, e.isShiftPressed, uiState.value.hardwareOptions)
+            shortcut.tool?.let { handleHardwareTool(it) }
+            return true
+        }
         // Rime switcher/hotkeys（如 F4、Ctrl+反引号、Ctrl+0 及用户在 default.custom.yaml 自定义的热键）：
         // 仅拦截配置里声明的组合（未配置的 Ctrl/Alt/Meta 快捷键继续按原有规则放行给宿主应用，GitHub #1121）。
         if (currentInputConnection != null) {

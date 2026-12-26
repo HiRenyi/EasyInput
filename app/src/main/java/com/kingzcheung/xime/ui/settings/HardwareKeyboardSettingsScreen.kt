@@ -11,6 +11,12 @@ import androidx.compose.material.icons.filled.Close
 import androidx.compose.material3.*
 import com.kingzcheung.xime.ui.i18n.Text
 import androidx.compose.runtime.*
+import androidx.compose.foundation.focusable
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.input.key.onPreviewKeyEvent
+import android.view.KeyEvent
+import com.kingzcheung.xime.settings.VoiceShortcut
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.Alignment
@@ -41,7 +47,11 @@ fun HardwareKeyboardSettingsContent(onBack: () -> Unit) {
             Text("工具快捷键", style = MaterialTheme.typography.titleMedium,
                 modifier = Modifier.settingsSearchAnchor("工具快捷键", bleed = 8.dp, bleedVertical = 4.dp).fillMaxWidth())
             HardwareOption("Ctrl / Alt 组合键", "关闭后，由当前应用处理以下组合键", options.toolShortcuts) { save("tool_shortcuts", it) }
-            Text("Ctrl + .：切换中英文标点(英文模式固定半角)。\nCtrl + 回车：发送。\nAlt + V：打开或关闭剪贴板，方向键选择，回车粘贴并关闭，Esc 取消。\nAlt + H：开始或停止语音输入。\nSYM 键（有的全键盘手机）：打开或关闭符号页。", style = MaterialTheme.typography.bodyMedium)
+            Text("Ctrl + .：切换中英文标点(英文模式固定半角)。\nCtrl + 回车：发送。\nAlt + V：打开或关闭剪贴板，方向键选择，回车粘贴并关闭，Esc 取消。\nSYM 键默认开关符号页，可改作语音键。", style = MaterialTheme.typography.bodyMedium)
+            VoiceShortcutSetting(options.voiceShortcut) {
+                HardwareKeyboardPreferences.setVoiceShortcut(context, it)
+                options = HardwareKeyboardPreferences.read(context)
+            }
             Text("候选翻页", style = MaterialTheme.typography.titleMedium,
                 modifier = Modifier.settingsSearchAnchor("候选翻页", bleed = 8.dp, bleedVertical = 4.dp).fillMaxWidth())
             HardwareArrowKeysOption(options.arrowKeys) {
@@ -89,8 +99,10 @@ fun HardwareKeyboardSettingsContent(onBack: () -> Unit) {
                 lockMessage = screenKeyboardNote) {
                 save("show_toolbar", it)
             }
-            HardwareOption("Titan 数字符号行", "底部只显示 1–0 和 - /，有自定义符号时改用你的排列。关闭后恢复原工具栏。",
+            HardwareOption("Titan 数字符号行", "空闲时在底部显示 1–0 和 - /，也可以自定义符号。",
                 options.titanRow, lockMessage = hiddenNote) { save("titan_row", it) }
+            if (options.titanRow) HardwareOption("逐字首笔筛选", "中文组词时，点按或在数字行上划出每个字的首笔。划完一轮再补第二笔，退格撤销。",
+                options.titanStrokes, lockMessage = hiddenNote) { save("titan_strokes", it) }
             FloatingBarEdgeOption(options.fixedEdge, lockMessage = hiddenNote ?: if (options.titanRow) "数字行固定在底部" else null) {
                 HardwareKeyboardPreferences.setFixedEdge(context, it)
                 options = HardwareKeyboardPreferences.read(context)
@@ -455,4 +467,52 @@ private fun CandidatePageOption(title: String, detail: String, key: String, chec
             Checkbox(checked = checked, onCheckedChange = null)
         }
     }
+}
+
+@Composable
+internal fun VoiceShortcutSetting(current: VoiceShortcut?, save: (VoiceShortcut?) -> Unit) {
+    var recording by remember { mutableStateOf(false) }
+    Text("语音快捷键", style = MaterialTheme.typography.titleMedium,
+        modifier = Modifier.settingsSearchAnchor("语音快捷键", bleed = 8.dp, bleedVertical = 4.dp))
+    Text("在输入框按一次开始转写，再按一次结束上屏。自定义按键优先于原来的用途。",
+        style = MaterialTheme.typography.bodyMedium)
+    Row(verticalAlignment = Alignment.CenterVertically) {
+        OutlinedButton(onClick = { recording = true }, modifier = Modifier.testTag("voice-bind")) {
+            Text(current?.let { "更改  " + it.label() } ?: "录入按键（默认 Alt + H）")
+        }
+        if (current != null) TextButton(onClick = { save(null) }) { Text("恢复默认") }
+    }
+    if (!recording) return
+    val focus = remember { FocusRequester() }
+    var pending by remember { mutableStateOf<VoiceShortcut?>(null) }
+    var invalid by remember { mutableStateOf(false) }
+    AlertDialog(
+        onDismissRequest = { recording = false },
+        title = { Text("按下想用的实体键") },
+        text = {
+            Column(Modifier.testTag("voice-capture").focusRequester(focus).onPreviewKeyEvent { event ->
+                val e = event.nativeKeyEvent
+                val code = e.keyCode
+                if (code == KeyEvent.KEYCODE_BACK || code == KeyEvent.KEYCODE_ESCAPE) return@onPreviewKeyEvent false
+                if (e.action == KeyEvent.ACTION_DOWN && e.repeatCount == 0 &&
+                    (code == KeyEvent.KEYCODE_SYM || !KeyEvent.isModifierKey(code))) {
+                    pending = VoiceShortcut.of(code, e.isCtrlPressed, e.isAltPressed, e.isMetaPressed, e.isShiftPressed)
+                    invalid = pending == null
+                }
+                true
+            }.focusable(), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                Text("推荐单按 SYM，或用 Ctrl、Alt 加字母。保留普通打字键和 Ctrl + 空格。系统拦截的按键无法录入。")
+                Text(pending?.label() ?: if (invalid) "请换一个按键或组合" else "等待按键…",
+                    style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.primary)
+                if (pending?.let { it.modifiers and 2 != 0 } == true)
+                    Text("这个组合会覆盖同一按键的 Alt 数字或符号。")
+            }
+            LaunchedEffect(focus) { focus.requestFocus() }
+        },
+        confirmButton = { TextButton(modifier = Modifier.testTag("voice-save"), enabled = pending != null, onClick = {
+            pending?.let(save)
+            recording = false
+        }) { Text("保存") } },
+        dismissButton = { TextButton(onClick = { recording = false }) { Text("取消") } },
+    )
 }

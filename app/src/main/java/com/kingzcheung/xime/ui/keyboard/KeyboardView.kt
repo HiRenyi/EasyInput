@@ -810,7 +810,7 @@ fun KeyboardView(
         var strokeRevision by remember { mutableIntStateOf(0) }
         fun clearCandidateStroke() { strokeCode = ""; strokeWindow = false }
         fun addCandidateStroke(code: Char) {
-            // 手写和展开页的笔画都筛当前未选部分的第一个字，选定后下一段从空笔画开始。
+            // 手写和展开页的笔画按未确认音节逐字轮转，选定后下一段从空笔画开始。
             // 只剩联想词（已上屏）或在改句子里某个词时，没有引擎输入可挂，照旧在界面上筛眼前这几个词。
             if (candidateState.value.isComposing && sentenceEdit == null) {
                 callbacks.onKeyPress(com.kingzcheung.xime.service.AuxCodeController.STROKE_FILTER_PREFIX + code.lowercaseChar(), false)

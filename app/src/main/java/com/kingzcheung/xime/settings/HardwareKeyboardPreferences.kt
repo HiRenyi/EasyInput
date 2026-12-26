@@ -43,6 +43,8 @@ data class HardwareKeyboardOptions(
     val toolbarSettings: Boolean = com.kingzcheung.xime.ui.keyboard.HardwareToolbarButton.SETTINGS.defaultOn,
     /** 工具栏自定义快捷符号列表：展开时每个符号作为一个按钮，点按直接上屏（成对括号自动居中光标）。 */
     val toolbarSymbols: List<String> = emptyList(),
+    val voiceShortcut: VoiceShortcut? = null,
+    val titanStrokes: Boolean = true,
     val titanRow: Boolean = false,
     /** 工具栏收起时仍保留显示自定义快捷符号。默认关（收起保持最短胶囊）。 */
     val toolbarSymbolsCollapsed: Boolean = false,
@@ -145,6 +147,8 @@ object HardwareKeyboardPreferences {
             gamePassthrough = p.getBoolean(PREFIX + "game_passthrough", false),
             toolShortcuts = p.getBoolean(PREFIX + "tool_shortcuts", true),
             lockPosition = p.getBoolean(PREFIX + "lock_position", false),
+            voiceShortcut = VoiceShortcut.decode(p.getString(PREFIX + "voice_shortcut", null)),
+            titanStrokes = p.getBoolean(PREFIX + "titan_strokes", true),
             titanRow = titanRow,
             fixedEdge = if (titanRow) HardwareToolbarEdge.BOTTOM else HardwareToolbarEdge.fromKey(p.getString(PREFIX + FIXED_EDGE, null)),
             passthroughApps = p.getStringSet(PREFIX + PASSTHROUGH_APPS, null)?.toSet().orEmpty(),
@@ -295,8 +299,13 @@ object HardwareKeyboardPreferences {
         if (edge == null) editor.remove(PREFIX + FIXED_EDGE) else editor.putString(PREFIX + FIXED_EDGE, edge.key)
         editor.apply()
     }
+    fun setVoiceShortcut(context: Context, shortcut: VoiceShortcut?) {
+        SettingsPreferences.getPrefsPublic(context).edit()
+            .putString(PREFIX + "voice_shortcut", shortcut?.encode()).apply()
+    }
+
     fun set(context: Context, key: String, enabled: Boolean) {
-        require(key in setOf("titan_row", "ctrl_space", "shift_tap", "follow_cursor", "avoid_editor", "dock_edge",
+        require(key in setOf("titan_row", "titan_strokes", "ctrl_space", "shift_tap", "follow_cursor", "avoid_editor", "dock_edge",
             "page_minus_equals", "page_brackets", "page_comma_period", "bottom_bar", "association_in_window",
             "game_passthrough", "tool_shortcuts", "lock_position",
             "toolbar_punctuation", "toolbar_symbols_collapsed", "toolbar_expanded",

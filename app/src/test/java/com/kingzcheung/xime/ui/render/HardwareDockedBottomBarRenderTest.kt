@@ -19,6 +19,11 @@ import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performTouchInput
+import androidx.compose.ui.test.swipe
+import androidx.compose.ui.test.performKeyInput
+import androidx.compose.ui.test.pressKey
+import androidx.compose.ui.test.assertIsNotEnabled
+import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.test.swipeLeft
 import androidx.compose.ui.unit.dp
 import androidx.test.core.app.ApplicationProvider
@@ -56,6 +61,65 @@ import java.io.File
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
 class HardwareDockedBottomBarRenderTest {
     @get:Rule val rule = createAndroidComposeRule<androidx.activity.ComponentActivity>()
+
+    @Test fun titanInkTapsUndoAndNumberToggle() {
+        KeyboardThemes.initFromConfig(ApplicationProvider.getApplicationContext<Context>())
+        val palette = resolveKeyboardPalette("pure_black", true)
+        val symbols = com.kingzcheung.xime.settings.HardwareKeyboardPreferences.titanKeys
+        val typed = mutableListOf<String>()
+        rule.setContent {
+            Box(Modifier.width(384.dp).height(160.dp).background(Color(0xFF101216))) {
+                CompositionLocalProvider(
+                    LocalKeyboardPalette provides palette,
+                    LocalKeyboardInputPreferences provides KeyboardInputPreferences(),
+                ) {
+                    HardwareKeyboardToolbar(
+                        onShowKeyboard = {}, onEmoji = {}, onClipboard = {}, onSwitchLanguage = {},
+                        backgroundColor = palette.background, contentColor = palette.candidateText,
+                        onBoundsChanged = {}, position = HardwareToolbarPosition(0.5f, 1f),
+                        onPositionChange = {}, positionLocked = true, titanRow = true,
+                        onTitanStroke = { typed.add(it.toString()) }, onTitanUndo = { typed.add("undo") },
+                        customSymbols = symbols, onCommitSymbol = { typed.add(it) },
+                    )
+                }
+            }
+        }
+        rule.waitForIdle()
+        val ink = rule.onNodeWithTag("titan-ink").assertIsDisplayed()
+        val row = rule.onNodeWithTag("titan-stroke-row").fetchSemanticsNode().boundsInRoot
+        System.getenv("CYIME_RENDER_OUT")?.let { dir ->
+            val root = rule.activity.window.decorView
+            val bitmap = Bitmap.createBitmap(root.width, root.height, Bitmap.Config.ARGB_8888)
+            rule.runOnIdle { root.draw(android.graphics.Canvas(bitmap)) }
+            val crop = Bitmap.createBitmap(bitmap, row.left.toInt(), row.top.toInt(), row.width.toInt(), row.height.toInt())
+            File(dir, "titan-strokes.png").outputStream().use { crop.compress(Bitmap.CompressFormat.PNG, 100, it) }
+        }
+        for (c in "hspnz") rule.onNodeWithTag("titan-stroke-$c").performClick()
+        ink.performTouchInput { swipe(Offset(width * .5f, height * .05f), Offset(width * .5f, height * .95f), 120) }
+        ink.performTouchInput { swipe(Offset(width * .2f, height * .5f), Offset(width * .8f, height * .5f), 120) }
+        rule.onNodeWithTag("titan-undo").performClick()
+        rule.onNodeWithTag("titan-digits").performClick()
+        rule.onNodeWithTag("hardware-toolbar-symbol:1").performClick()
+        rule.onNodeWithTag("hardware-toolbar-symbol:笔").performClick()
+        ink.assertIsDisplayed()
+        rule.runOnIdle { assertEquals(listOf("h", "s", "p", "n", "z", "s", "h", "undo", "1"), typed) }
+    }
+
+    @Test fun capturePhysicalKeyWithoutStealingAnOrdinaryLetter() {
+        var recorded by mutableStateOf<com.kingzcheung.xime.settings.VoiceShortcut?>(null)
+        rule.setContent {
+            androidx.compose.foundation.layout.Column {
+                com.kingzcheung.xime.ui.settings.VoiceShortcutSetting(recorded) { recorded = it }
+            }
+        }
+        rule.onNodeWithTag("voice-bind").performClick()
+        val capture = rule.onNodeWithTag("voice-capture")
+        capture.performKeyInput { pressKey(Key.A) }
+        rule.onNodeWithTag("voice-save").assertIsNotEnabled()
+        capture.performKeyInput { pressKey(Key(android.view.KeyEvent.KEYCODE_SYM)) }
+        rule.onNodeWithTag("voice-save").performClick()
+        rule.runOnIdle { assertEquals(android.view.KeyEvent.KEYCODE_SYM, recorded?.key) }
+    }
 
     @Test fun titanNumericStripIsOneRowAndCommitsEveryKey() {
         KeyboardThemes.initFromConfig(ApplicationProvider.getApplicationContext<Context>())

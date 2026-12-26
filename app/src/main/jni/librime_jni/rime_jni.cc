@@ -451,7 +451,7 @@ public:
             if (tab == std::string::npos || tab == 0) continue;
             const std::string key = line.substr(0, tab);
             bool holds;
-            if (key == "^") {
+            if (key.front() == '^') {
                 holds = input == snapshot;
             } else {
                 if (key.size() > 6 || key.find_first_not_of("0123456789") != std::string::npos) continue;
@@ -1087,6 +1087,33 @@ public:
             }
         }
         return speculation_bound_keys_.count(keycode) == 0;
+    }
+
+    // Freeze the active candidate's actual syllable boundaries on the first stroke.
+    // The first element is the size of the already confirmed prefix.
+    std::vector<jint> strokeBoundaries() {
+        auto session = rime::Service::instance().GetSession(static_cast<rime::SessionId>(session_id_));
+        if (!session || !session->context()) return {};
+        auto ctx = session->context();
+        const auto& composition = ctx->composition();
+        const auto start = composition.GetConfirmedPosition();
+        std::vector<jint> result{static_cast<jint>(start)};
+        if (composition.empty() || composition.back().start != start || !composition.back().menu) return result;
+        auto candidate = composition.back().menu->GetCandidateAt(0);
+        if (!candidate || candidate->end() != ctx->input().size()) return result;
+        auto phrase = rime::As<rime::Phrase>(rime::Candidate::GetGenuineCandidate(candidate));
+        if (!phrase || !phrase->is_exact_match()) return result;
+        const auto spans = phrase->spans();
+        if (!spans.Count() || spans.start() != start || spans.end() != candidate->end() ||
+            spans.Count() != phrase->code().size()) return result;
+        auto pos = start;
+        while (pos < candidate->end()) {
+            auto next = spans.NextStop(pos);
+            if (next <= pos || next > candidate->end()) { result.resize(1); break; }
+            result.push_back(static_cast<jint>(next));
+            pos = next;
+        }
+        return result;
     }
 
     std::vector<std::string> pinyinEditSnapshot() {
@@ -2992,6 +3019,14 @@ Java_com_kingzcheung_xime_rime_RimeEngine_nativeT9SpeculateDigit(JNIEnv*, jobjec
 JNIEXPORT jboolean JNICALL
 Java_com_kingzcheung_xime_rime_RimeEngine_nativeCanSpeculatePinyinKey(JNIEnv*, jobject, jint keycode) {
     return Rime::Instance().canSpeculatePinyinKey(keycode) ? JNI_TRUE : JNI_FALSE;
+}
+
+JNIEXPORT jintArray JNICALL
+Java_com_kingzcheung_xime_rime_RimeEngine_nativeStrokeBoundaries(JNIEnv* env, jobject) {
+    auto values = Rime::Instance().strokeBoundaries();
+    auto result = env->NewIntArray(values.size());
+    if (result && !values.empty()) env->SetIntArrayRegion(result, 0, values.size(), values.data());
+    return result;
 }
 
 JNIEXPORT jobjectArray JNICALL

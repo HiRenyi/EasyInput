@@ -815,6 +815,12 @@ class RimeEngine {
     internal fun clearAuxCode() { locked { if (nativeSetAuxCode(ByteArray(0))) candidateRevision.incrementAndGet() } }
     private external fun nativeConversionPreview(): String
     private external fun nativeHighlightCandidate(index: Int): Boolean
+    private external fun nativeStrokeBoundaries(): IntArray
+
+    internal fun strokeEnds(input: String, doublePinyin: Boolean): List<Int> = locked {
+        AuxCodeSession.strokeEnds(input, nativeStrokeBoundaries(), doublePinyin)
+    }
+
     private external fun nativeSetAuxCode(spec: ByteArray): Boolean
     private external fun nativeSetAuxAuto(table: ByteArray)
 

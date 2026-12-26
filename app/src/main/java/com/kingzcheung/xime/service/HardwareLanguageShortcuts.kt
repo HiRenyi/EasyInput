@@ -30,10 +30,13 @@ internal class HardwareLanguageShortcuts {
         val isShift = key == KeyEvent.KEYCODE_SHIFT_LEFT || key == KeyEvent.KEYCODE_SHIFT_RIGHT
         if (shift != null && (!isShift || shift != key)) shiftUsed = true
         if (key in held) return HardwareShortcutResult(consume = true)
-        val tool = if (options.toolShortcuts && !meta && !shifted) when {
+        // Explicit recording takes precedence over the Titan Alt layer and the built-in SYM action.
+        val tool = if (options.voiceShortcut?.matches(key, ctrl, alt, meta, shifted) == true)
+            HardwareToolShortcut.MICROPHONE
+        else if (options.toolShortcuts && !meta && !shifted) when {
             ctrl && !alt && key == KeyEvent.KEYCODE_PERIOD -> HardwareToolShortcut.PUNCTUATION
             alt && !ctrl && !altTypesChar && key == KeyEvent.KEYCODE_V -> HardwareToolShortcut.CLIPBOARD
-            alt && !ctrl && !altTypesChar && key == KeyEvent.KEYCODE_H -> HardwareToolShortcut.MICROPHONE
+            options.voiceShortcut == null && alt && !ctrl && !altTypesChar && key == KeyEvent.KEYCODE_H -> HardwareToolShortcut.MICROPHONE
             // 全键盘手机的 SYM 键（keycode 63）：打开符号页（GitHub #434）。
             !ctrl && !alt && key == KeyEvent.KEYCODE_SYM -> HardwareToolShortcut.SYMBOL
             else -> null

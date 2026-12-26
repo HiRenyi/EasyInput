@@ -5924,7 +5924,7 @@ index 99e45117..23aaa566 100644
      }
    }
    {
-@@ -999,10 +2914,200 @@ void ScriptTranslation::EnrollIncrementalBuckets(
+@@ -999,10 +2914,204 @@ void ScriptTranslation::EnrollIncrementalBuckets(
                                         &translator_->blacklist(), false,
                                         old_interpreted + 1);
      for (auto& kv : sys_buckets)
@@ -5953,13 +5953,17 @@ index 99e45117..23aaa566 100644
 +    const size_t tab = line.find('\t');
 +    if (tab == string::npos || tab == 0) continue;
 +    Rule rule;
-+    const string key = line.substr(0, tab);
++    string key = line.substr(0, tab);
 +    if (key == "=") {
 +      query->input = line.substr(tab + 1);
 +      query->has_input = true;
 +      continue;
 +    }
-+    if (key == "^") {
++    // ^N marks a drawn stroke at offset N. Unlike typed auxiliary codes,
++    // all drawn strokes expire together on any edit to the input.
++    rule.drawn = key.front() == '^';
++    if (rule.drawn) key.erase(0, 1);
++    if (key.empty()) {
 +      rule.first = true;
 +    } else {
 +      if (key.find_first_not_of("0123456789") != string::npos || key.size() > 6) continue;
@@ -5990,7 +5994,7 @@ index 99e45117..23aaa566 100644
 +
 +bool CyimeAuxQuery::Holds(const Rule& rule, const string& current) const {
 +  if (!has_input) return true;
-+  if (rule.first) return current == input;
++  if (rule.drawn || rule.first) return current == input;
 +  return rule.offset <= input.size() && rule.offset <= current.size() &&
 +         current.compare(0, rule.offset, input, 0, rule.offset) == 0;
 +}
@@ -6126,7 +6130,7 @@ index 99e45117..23aaa566 100644
  // 全量建图（上游 1.17.0 从 MakeSentence 抽出）；这里并入多源查询
  // LookupAll（单次遍历收集全部 start 桶），供 MakeSentence 全量回退与
  // MakeSentences 共用。
-@@ -1011,24 +3116,44 @@ WordGraph ScriptTranslation::PrepareForMakingSentence(
+@@ -1011,24 +3120,44 @@ WordGraph ScriptTranslation::PrepareForMakingSentence(
      UserDictionary* user_dict) {
    const int kMaxSyllablesForUserPhraseQuery = 5;
    const auto& syllable_graph = syllabifier_->syllable_graph();
@@ -6206,7 +6210,7 @@ index 28e4f3bf..316ce5cb 100644
 +// character whose syllable ends at input offset `offset`.
 +struct CyimeAuxQuery : std::enable_shared_from_this<CyimeAuxQuery> {
 +  struct Rule {
-+    bool first = false;
++    bool first = false, drawn = false;
 +    size_t offset = 0;
 +    hash_set<uint32_t> chars;
 +  };

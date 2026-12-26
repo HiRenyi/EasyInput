@@ -87,7 +87,7 @@ internal class AuxCodeController(private val service: XimeInputMethodService) {
         const val CANCEL = "aux_cancel"
         const val BACK = "aux_back"
         /**
-         * 键盘上划的一笔、展开页笔画行点的一笔（"stroke_filter:h"）：直接给当前输入结尾那个字加笔画条件，走引擎，整句候选都筛
+         * 键盘上划的一笔、展开页笔画行点的一笔（"stroke_filter:h"）：按未确认音节依次加笔画条件，走引擎，整句候选都筛
          * （以前只在界面上筛已经载入的候选，空格上屏的还是没筛的，GitHub 991）。不以 aux_ 开头，免得被当成「辅」小键盘的键。
          * 只要布局能用辅助码就收，不看「笔画筛选」开关：这是用户在「键上滑动」里自己选的。
          */
@@ -464,8 +464,14 @@ internal class AuxCodeController(private val service: XimeInputMethodService) {
             }
             key == BACK -> { session.backspace(input); return true }
             key.startsWith(STROKE_FILTER_PREFIX) -> {
+                if (key == STROKE_FILTER_PREFIX + "undo") {
+                    if (session.filteringFirst && !session.isOpen) session.backspace(input)
+                    return true
+                }
                 val stroke = key.removePrefix(STROKE_FILTER_PREFIX).singleOrNull()?.uppercaseChar() ?: return true
-                session.drawStroke(input, stroke)
+                session.drawStroke(input, stroke) {
+                    service.rimeEngine.strokeEnds(input, service.uiState.value.inputProfile.scheme == InputScheme.DOUBLE_PINYIN)
+                }
                 return true
             }
             key.startsWith(PAD_PREFIX) -> {
