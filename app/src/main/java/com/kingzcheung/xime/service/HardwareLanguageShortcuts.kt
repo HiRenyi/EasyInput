@@ -1,5 +1,6 @@
 package com.kingzcheung.xime.service
 
+import com.kingzcheung.xime.settings.voiceBinding
 import android.view.KeyEvent
 import com.kingzcheung.xime.settings.HardwareKeyboardOptions
 import com.kingzcheung.xime.settings.LanguageSwitchMode
@@ -24,21 +25,22 @@ internal class HardwareLanguageShortcuts {
      * 这时 Alt+V/H 是打数字，不当剪贴板、麦克风快捷键（GitHub #295）。
      */
     fun down(key: Int, time: Long, repeat: Int, ctrl: Boolean, alt: Boolean, meta: Boolean,
-        shifted: Boolean, options: HardwareKeyboardOptions, altTypesChar: Boolean = false): HardwareShortcutResult {
+        shifted: Boolean, options: HardwareKeyboardOptions, altTypesChar: Boolean = false,
+        titanScan: Int = 0): HardwareShortcutResult {
         val otherKeyHeld = pressed.any { it != key }
         pressed += key
         val isShift = key == KeyEvent.KEYCODE_SHIFT_LEFT || key == KeyEvent.KEYCODE_SHIFT_RIGHT
         if (shift != null && (!isShift || shift != key)) shiftUsed = true
         if (key in held) return HardwareShortcutResult(consume = true)
         // Explicit recording takes precedence over the Titan Alt layer and the built-in SYM action.
-        val tool = if (options.voiceShortcut?.matches(key, ctrl, alt, meta, shifted) == true)
+        val tool = if (options.voiceBinding?.matches(key, ctrl, alt, meta, shifted, titanScan) == true)
             HardwareToolShortcut.MICROPHONE
         else if (options.toolShortcuts && !meta && !shifted) when {
             ctrl && !alt && key == KeyEvent.KEYCODE_PERIOD -> HardwareToolShortcut.PUNCTUATION
             alt && !ctrl && !altTypesChar && key == KeyEvent.KEYCODE_V -> HardwareToolShortcut.CLIPBOARD
-            options.voiceShortcut == null && alt && !ctrl && !altTypesChar && key == KeyEvent.KEYCODE_H -> HardwareToolShortcut.MICROPHONE
+            options.voiceBinding == null && alt && !ctrl && !altTypesChar && key == KeyEvent.KEYCODE_H -> HardwareToolShortcut.MICROPHONE
             // 全键盘手机的 SYM 键（keycode 63）：打开符号页（GitHub #434）。
-            !ctrl && !alt && key == KeyEvent.KEYCODE_SYM -> HardwareToolShortcut.SYMBOL
+            !options.titanDevice && !ctrl && !alt && key == KeyEvent.KEYCODE_SYM -> HardwareToolShortcut.SYMBOL
             else -> null
         } else null
         if (tool != null) {

@@ -139,3 +139,17 @@ data class InputUIState(
         return if (native.language == InputLanguage.ENGLISH) englishWordSourceLayout else native.layout.kind
     }
 }
+
+/** Check the language inside the input queue so a quick Shift followed by a letter stays ordered. */
+internal val InputUIState.titanEnglish: Boolean
+    get() = hardwareOptions.titanDevice && (isAsciiMode || inputProfile.language == InputLanguage.ENGLISH)
+
+internal val InputUIState.titanEnglishBar: Boolean
+    get() = isCompact && titanEnglish
+
+internal fun InputUIState.titanLiteral(key: String, physical: Boolean): String? = when {
+    !physical || !titanEnglish -> null
+    key == "space" -> " "
+    key.length == 1 && !key[0].isISOControl() -> key
+    else -> null
+}

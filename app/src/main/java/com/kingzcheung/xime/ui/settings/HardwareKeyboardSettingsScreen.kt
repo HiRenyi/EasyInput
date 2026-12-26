@@ -47,8 +47,10 @@ fun HardwareKeyboardSettingsContent(onBack: () -> Unit) {
             Text("工具快捷键", style = MaterialTheme.typography.titleMedium,
                 modifier = Modifier.settingsSearchAnchor("工具快捷键", bleed = 8.dp, bleedVertical = 4.dp).fillMaxWidth())
             HardwareOption("Ctrl / Alt 组合键", "关闭后，由当前应用处理以下组合键", options.toolShortcuts) { save("tool_shortcuts", it) }
-            Text("Ctrl + .：切换中英文标点(英文模式固定半角)。\nCtrl + 回车：发送。\nAlt + V：打开或关闭剪贴板，方向键选择，回车粘贴并关闭，Esc 取消。\nSYM 键默认开关符号页，可改作语音键。", style = MaterialTheme.typography.bodyMedium)
-            VoiceShortcutSetting(options.voiceShortcut) {
+            Text("Ctrl + .：切换中英文标点(英文模式固定半角)。\nCtrl + 回车：发送。\nAlt + V：打开或关闭剪贴板，方向键选择，回车粘贴并关闭，Esc 取消。", style = MaterialTheme.typography.bodyMedium)
+            if (options.titanDevice) Text("轻按 Shift 切到英文后，实体键盘按键直接上屏，不补全或联想。",
+                style = MaterialTheme.typography.bodyMedium)
+            VoiceShortcutSetting(options.voiceShortcut, options.titanDevice) {
                 HardwareKeyboardPreferences.setVoiceShortcut(context, it)
                 options = HardwareKeyboardPreferences.read(context)
             }
@@ -99,7 +101,7 @@ fun HardwareKeyboardSettingsContent(onBack: () -> Unit) {
                 lockMessage = screenKeyboardNote) {
                 save("show_toolbar", it)
             }
-            HardwareOption("Titan 数字符号行", "底部显示 1–0 和 - /，可自定义符号。输入框会随底栏上移，候选默认固定在底栏上方。",
+            HardwareOption("Titan 数字符号行", "底部显示 1 2 3 4 5 6 7 8 9 0 . ／，可自定义符号。输入框会随底栏上移，候选默认固定在底栏上方。",
                 options.titanRow, lockMessage = hiddenNote) { save("titan_row", it) }
             if (options.titanRow) HardwareOption("逐字首笔筛选", "中文组词时，点按或在数字行上划出每个字的首笔。划完一轮再补第二笔，退格撤销。",
                 options.titanStrokes, lockMessage = hiddenNote) { save("titan_strokes", it) }
@@ -470,7 +472,8 @@ private fun CandidatePageOption(title: String, detail: String, key: String, chec
 }
 
 @Composable
-internal fun VoiceShortcutSetting(current: VoiceShortcut?, save: (VoiceShortcut?) -> Unit) {
+internal fun VoiceShortcutSetting(current: VoiceShortcut?, titan: Boolean = false, save: (VoiceShortcut?) -> Unit) {
+    val configured = current?.takeUnless { titan && it == VoiceShortcut(KeyEvent.KEYCODE_SYM, 0) }
     var recording by remember { mutableStateOf(false) }
     Text("语音快捷键", style = MaterialTheme.typography.titleMedium,
         modifier = Modifier.settingsSearchAnchor("语音快捷键", bleed = 8.dp, bleedVertical = 4.dp))
@@ -478,9 +481,10 @@ internal fun VoiceShortcutSetting(current: VoiceShortcut?, save: (VoiceShortcut?
         style = MaterialTheme.typography.bodyMedium)
     Row(verticalAlignment = Alignment.CenterVertically) {
         OutlinedButton(onClick = { recording = true }, modifier = Modifier.testTag("voice-bind")) {
-            Text(current?.let { "更改  " + it.label() } ?: "录入按键（默认 Alt + H）")
+            Text(configured?.let { "更改  " + it.label() }
+                ?: if (titan) "更改  下侧键（默认 Func2）" else "录入按键（默认 Alt + H）")
         }
-        if (current != null) TextButton(onClick = { save(null) }) { Text("恢复默认") }
+        if (configured != null) TextButton(onClick = { save(null) }) { Text("恢复默认") }
     }
     if (!recording) return
     val focus = remember { FocusRequester() }
@@ -496,12 +500,15 @@ internal fun VoiceShortcutSetting(current: VoiceShortcut?, save: (VoiceShortcut?
                 if (code == KeyEvent.KEYCODE_BACK || code == KeyEvent.KEYCODE_ESCAPE) return@onPreviewKeyEvent false
                 if (e.action == KeyEvent.ACTION_DOWN && e.repeatCount == 0 &&
                     (code == KeyEvent.KEYCODE_SYM || !KeyEvent.isModifierKey(code))) {
-                    pending = VoiceShortcut.of(code, e.isCtrlPressed, e.isAltPressed, e.isMetaPressed, e.isShiftPressed)
+                    pending = VoiceShortcut.sideKey(code, VoiceShortcut.titanScan(e, titan))
+                        ?: if (titan && code == KeyEvent.KEYCODE_SYM) null
+                        else VoiceShortcut.of(code, e.isCtrlPressed, e.isAltPressed, e.isMetaPressed, e.isShiftPressed)
                     invalid = pending == null
                 }
                 true
             }.focusable(), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                Text("推荐单按 SYM，或用 Ctrl、Alt 加字母。保留普通打字键和 Ctrl + 空格。系统拦截的按键无法录入。")
+                Text(if (titan) "按一下下侧键。若系统拦截，可在系统快捷键中只把下侧键映射为 Sym Key。键盘上的 SYM 保持 Ctrl。"
+                    else "可用专用键或 Ctrl、Alt 加字母。保留普通打字键和 Ctrl + 空格。系统拦截的按键无法录入。")
                 Text(pending?.label() ?: if (invalid) "请换一个按键或组合" else "等待按键…",
                     style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.primary)
                 if (pending?.let { it.modifiers and 2 != 0 } == true)

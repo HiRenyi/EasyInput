@@ -296,7 +296,7 @@ internal class ImeKeyRouter(private val service: XimeInputMethodService) {
     }
 
     private suspend fun commitDirectFieldLiteral(text: String,
-        phrases: List<com.kingzcheung.xime.settings.DictEntry>, numbers: NumberMemory?): Boolean = withEditor {
+        phrases: List<com.kingzcheung.xime.settings.DictEntry>, numbers: NumberMemory?, suggestions: Boolean = true): Boolean = withEditor {
         if (!usesDirectFieldInput) return@withEditor false
         val literal = service.editorInputPolicy.field.typedLiteral(text)
         service.predictionManager.invalidatePendingPredictions()
@@ -318,7 +318,7 @@ internal class ImeKeyRouter(private val service: XimeInputMethodService) {
         }
         val committed = service.currentInputConnection?.commitText(literal, 1) == true
         // 邮箱框里打 @ 和后面的字：给对得上的邮箱后缀（默认开）。
-        if (committed && service.editorInputPolicy.field.kind == EditorFieldPolicy.Kind.ADDRESS) offerEmailSuffixes()
+        if (suggestions && committed && service.editorInputPolicy.field.kind == EditorFieldPolicy.Kind.ADDRESS) offerEmailSuffixes()
         committed
     }
 
@@ -956,9 +956,31 @@ internal class ImeKeyRouter(private val service: XimeInputMethodService) {
             service.editorInputPolicy.field.scoped, ui.inputTarget.isInternal)
     }
 
+    internal suspend fun commitTitanLiteral(text: String) {
+        hardwareNavigation.clear()
+        fieldPhraseCode = ""
+        withEditor {
+            englishCompletionSequence.incrementAndGet()
+            englishCompletionPending = null
+            englishNextWordList = null
+            selectedEnglishCompletion.clear()
+            englishAutoSpace.disarm()
+            service.digitSeparatorGuess.reset()
+            service.predictionManager.invalidatePendingPredictions()
+            service.candidateState.value = CandidateState()
+            if (usesDirectFieldInput) {
+                // Preserve PIN/numeric key events and the host field's character restrictions.
+                commitDirectFieldLiteral(text, emptyList(), null, suggestions = false)
+            } else {
+                service.commitTextSilently(text)
+            }
+        }
+    }
+
     /** 英文（西、德、法、意…）打了一个字母或撇号后，按整个词要补全。 */
     internal fun requestEnglishCompletions(next: CandidateState) {
         val sequence = englishCompletionSequence.incrementAndGet()
+        if (service.uiState.value.titanEnglishBar) return
         val english = englishOptionsAllowed()
         val prefs = SettingsPreferences.getPrefsPublic(service)
         val pending = next.pendingEnglishText
@@ -997,7 +1019,7 @@ internal class ImeKeyRouter(private val service: XimeInputMethodService) {
                 previousWord = previousWord)
             withContext(Dispatchers.Main) {
                 val current = service.candidateState.value
-                if (englishCompletionSequence.get() == sequence && current.pendingEnglishText == pending && service.uiState.value.inputSessionId == session && service.uiState.value.let {
+                if (!service.uiState.value.titanEnglishBar && englishCompletionSequence.get() == sequence && current.pendingEnglishText == pending && service.uiState.value.inputSessionId == session && service.uiState.value.let {
                         it.isAsciiMode || it.inputProfile.typesLettersDirectly }) {
                     if (englishCompletionPending == pending) englishCompletionPending = null
                     cachedEnglishCompletions(pending)
@@ -1021,7 +1043,7 @@ internal class ImeKeyRouter(private val service: XimeInputMethodService) {
      * 查表在后台；查完光标前已不是「词 + 空格」、已经在打别的或候选栏有别的东西时不出。
      */
     private fun canSuggestEnglishNextWord(afterPick: Boolean = false): Boolean {
-        if (!EnglishNextWords.isEnabled(service)) return false
+        if (service.uiState.value.titanEnglishBar || !EnglishNextWords.isEnabled(service)) return false
         val ui = service.uiState.value
         // 英文单词方案（字母先进组字区）12-14 起也出：中文有上屏联想，英文哪种打法都要有下一词。
         val english = EnglishWordsCandidates.suggestsNextWord(ui.isAsciiMode, ui.inputProfile.language, ui.inputProfile.scheme)
@@ -1059,7 +1081,7 @@ internal class ImeKeyRouter(private val service: XimeInputMethodService) {
             if (words.isEmpty()) return@launch
             withEditor {
                 val current = service.candidateState.value
-                if (service.uiState.value.inputSessionId != session || current.pendingEnglishText.isNotEmpty() ||
+                if (service.uiState.value.titanEnglishBar || service.uiState.value.inputSessionId != session || current.pendingEnglishText.isNotEmpty() ||
                     current.isComposing || current.associationCandidates.isNotEmpty() || current.isShowingRecentClipboard) return@withEditor
                 if (pick != null && (!selectedEnglishCompletion.isCurrent(pick) || !canSuggestEnglishNextWord(afterPick = true))) return@withEditor
                 val before = runCatching { service.currentInputConnection?.getTextBeforeCursor(word.length + 1, 0)?.toString() }.getOrNull()
@@ -1914,6 +1936,11 @@ internal class ImeKeyRouter(private val service: XimeInputMethodService) {
                 service.lastClearedComposition = null
                 service.rimeEngine.discardClearUndo()
             }
+            val physical = hardwareEvent != null || hardwarePageDirection != 0
+            service.uiState.value.titanLiteral(key, physical)?.let {
+                commitTitanLiteral(it)
+                return@command
+            }
             if (usesDirectFieldInput && routeDirectFieldKey(key, isShifted, hardwareEvent)) return@command
             // 统一辅助码（声调 / 笔画 / 形码）：「辅」、补码时的键先给它；没开辅助码时只比几个字符串。
             if (auxCode.handle(key, hardwareEvent, exactSwipe = customSwipe != null, isShifted = isShifted) { result -> if (result != null) sendTransformedResult(result) }) return@command
@@ -1938,7 +1965,6 @@ internal class ImeKeyRouter(private val service: XimeInputMethodService) {
             // 实体键盘：大写字母组字（N、AGENTS）后打数字、点，原样接在后面上屏，不选词、不翻页（#528）。
             // 屏幕键盘的数字、点本来就把字母原样上屏（literalSubmission），不走这里。
             // 点是翻页键，从翻页那条路进来时不带 hardwareEvent（#548），按 [hardwarePageDirection] 认。
-            val physical = hardwareEvent != null || hardwarePageDirection != 0
             if (physical && capitalsKeepLiteralKey(key) && !service.uiState.value.isAsciiMode &&
                 service.t9PartialSegments.isEmpty() &&
                 hardwareEvent?.let { it.isCtrlPressed || it.isAltPressed || it.isMetaPressed } != true &&

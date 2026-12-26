@@ -2,22 +2,51 @@ package com.kingzcheung.xime.settings
 
 import android.view.KeyEvent
 
-/** Store only the main key and the four normalized modifiers, independent of keyboard side. */
+/** Titan firmware reports FUNC1/2 as Linux scan codes. Keep them distinct from Android key codes. */
 data class VoiceShortcut(val key: Int, val modifiers: Int) {
-    fun matches(code: Int, ctrl: Boolean, alt: Boolean, meta: Boolean, shift: Boolean) =
-        code == key && modifiers == mask(ctrl, alt, meta, shift)
+    fun matches(code: Int, ctrl: Boolean, alt: Boolean, meta: Boolean, shift: Boolean,
+        titanScan: Int = 0): Boolean {
+        if (modifiers != mask(ctrl, alt, meta, shift)) return false
+        return if (key < 0) sideKey(code, titanScan) == this else code == key
+    }
 
     fun label(): String = buildList {
         if (modifiers and 1 != 0) add("Ctrl")
         if (modifiers and 2 != 0) add("Alt")
         if (modifiers and 4 != 0) add("Meta")
         if (modifiers and 8 != 0) add("Shift")
-        add(KeyEvent.keyCodeToString(key).removePrefix("KEYCODE_"))
+        add(when (this@VoiceShortcut) {
+            FUNC2 -> "下侧键（Func2）"
+            FUNC1 -> "侧键（Func1）"
+            else -> KeyEvent.keyCodeToString(key).removePrefix("KEYCODE_")
+        })
     }.joinToString(" + ")
 
     fun encode() = "$key/$modifiers"
 
     companion object {
+        val FUNC1 = VoiceShortcut(-249, 0)
+        val FUNC2 = VoiceShortcut(-250, 0)
+
+        fun sideKey(code: Int, titanScan: Int): VoiceShortcut? {
+            if (code == KeyEvent.KEYCODE_CTRL_LEFT || code == KeyEvent.KEYCODE_CTRL_RIGHT) return null
+            return when (titanScan) {
+                -FUNC1.key -> FUNC1
+                -FUNC2.key -> FUNC2
+                else -> null
+            }
+        }
+
+        fun titanScan(event: KeyEvent, titanDevice: Boolean): Int =
+            when {
+                !titanDevice -> 0
+                event.scanCode !in 249..250 && event.keyCode != KeyEvent.KEYCODE_SYM -> 0
+                android.os.Build.VERSION.SDK_INT >= 29 && event.device?.isExternal == true -> 0
+                // A side key mapped to "Sym Key" by the system may arrive without a scan code.
+                event.scanCode == 0 && event.keyCode == KeyEvent.KEYCODE_SYM -> -FUNC2.key
+                else -> event.scanCode
+            }
+
         private fun mask(ctrl: Boolean, alt: Boolean, meta: Boolean, shift: Boolean) =
             (if (ctrl) 1 else 0) + (if (alt) 2 else 0) + (if (meta) 4 else 0) + (if (shift) 8 else 0)
 
@@ -37,7 +66,12 @@ data class VoiceShortcut(val key: Int, val modifiers: Int) {
         fun decode(text: String?): VoiceShortcut? {
             val key = text?.substringBefore('/')?.toIntOrNull() ?: return null
             val flags = text.substringAfter('/', "").toIntOrNull()?.takeIf { it in 0..15 } ?: return null
+            if (flags == 0 && (key == FUNC1.key || key == FUNC2.key)) return VoiceShortcut(key, 0)
             return of(key, flags and 1 != 0, flags and 2 != 0, flags and 4 != 0, flags and 8 != 0)
         }
     }
 }
+
+internal val HardwareKeyboardOptions.voiceBinding: VoiceShortcut?
+    get() = if (titanDevice && (voiceShortcut == null || voiceShortcut == VoiceShortcut(KeyEvent.KEYCODE_SYM, 0)))
+        VoiceShortcut.FUNC2 else voiceShortcut

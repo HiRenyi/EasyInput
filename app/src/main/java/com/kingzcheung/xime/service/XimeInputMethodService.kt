@@ -15,6 +15,8 @@ import android.os.SystemClock
 import android.os.Looper
 import android.util.Log
 import com.kingzcheung.xime.settings.KeyboardHeightProfiles
+import com.kingzcheung.xime.settings.voiceBinding
+import com.kingzcheung.xime.settings.VoiceShortcut
 import android.view.KeyEvent
 import android.view.KeyCharacterMap
 import android.view.View
@@ -3475,11 +3477,15 @@ class XimeInputMethodService : InputMethodService(), LifecycleOwner, SavedStateR
                                 Modifier.keyboardBackground(rootTheme.keyboardBackground, isDark, cardBg,
                                     frostedGlass = glass, translucentSurface = true)
                             }
-                            val hardwareEnglish = !hardwareExample && (state.isAsciiMode || state.inputProfile.typesLettersDirectly)
+                            val hardwareEnglish = !hardwareExample && (state.titanEnglish || state.isAsciiMode || state.inputProfile.typesLettersDirectly)
                             val pendingPrediction by predictionManager.pendingRequest.collectAsState()
                             // The toolbar numbers 10 candidates; a longer engine page is shown in windows of 10.
                             // 候选只在实体键盘浮条这里读；放在外层会让每次候选变化都重组整个键盘。
-                            val cand = if (hardwareExample) previewCandidates else candidateState.value
+                            val cand = when {
+                                hardwareExample -> previewCandidates
+                                state.titanEnglish -> CandidateState()
+                                else -> candidateState.value
+                            }
                             val hardwareWindow = if (hardwareExample) 0 else keyRouter.hardwareWindowStart(cand)
                             // 只打了大写字母（N、AGENTS）时数字原样接在后面上屏（#528），按了选不中，就不画编号。
                             val hardwareNumbers = !hardwareEnglish && !compositionIsAllCapitals(cand.inputText)
@@ -3712,7 +3718,8 @@ class XimeInputMethodService : InputMethodService(), LifecycleOwner, SavedStateR
                                 symbolsInCollapsed = state.hardwareOptions.toolbarSymbolsCollapsed,
                                 onCommitSymbol = { sym ->
                                     if (inputReadiness.ticket() != null) {
-                                        textCommit.commitLiteralText(sym, preserveWidth = true, hardware = false)
+                                        textCommit.commitLiteralText(sym, preserveWidth = true,
+                                            hardware = state.titanEnglish || (state.hardwareOptions.titanRow && sym in listOf(".", "／")))
                                     }
                                 },
                                 toolbarExpanded = state.hardwareOptions.toolbarExpanded,
@@ -5160,11 +5167,12 @@ class XimeInputMethodService : InputMethodService(), LifecycleOwner, SavedStateR
             return true
         }
         val e = event ?: return super.onKeyDown(keyCode, event)
-        val binding = uiState.value.hardwareOptions.voiceShortcut
+        val binding = uiState.value.hardwareOptions.voiceBinding
+        val titanScan = VoiceShortcut.titanScan(e, uiState.value.hardwareOptions.titanDevice)
         if (hasHardwareKeyboard && currentInputConnection != null &&
-            binding?.matches(keyCode, e.isCtrlPressed, e.isAltPressed, e.isMetaPressed, e.isShiftPressed) == true) {
+            binding?.matches(keyCode, e.isCtrlPressed, e.isAltPressed, e.isMetaPressed, e.isShiftPressed, titanScan) == true) {
             val shortcut = hardwareLanguageShortcuts.down(keyCode, e.eventTime, e.repeatCount,
-                e.isCtrlPressed, e.isAltPressed, e.isMetaPressed, e.isShiftPressed, uiState.value.hardwareOptions)
+                e.isCtrlPressed, e.isAltPressed, e.isMetaPressed, e.isShiftPressed, uiState.value.hardwareOptions, titanScan = titanScan)
             shortcut.tool?.let { handleHardwareTool(it) }
             return true
         }
@@ -5204,7 +5212,7 @@ class XimeInputMethodService : InputMethodService(), LifecycleOwner, SavedStateR
             }
             val shortcut = hardwareLanguageShortcuts.down(keyCode, e.eventTime, e.repeatCount,
                 e.isCtrlPressed, e.isAltPressed, e.isMetaPressed, e.isShiftPressed, uiState.value.hardwareOptions,
-                altTypesChar = altChar != null)
+                altTypesChar = altChar != null, titanScan = titanScan)
             shortcut.switchMode?.let { switchHardwareLanguage(it) }
             shortcut.tool?.let { handleHardwareTool(it) }
             if (shortcut.consume) return true

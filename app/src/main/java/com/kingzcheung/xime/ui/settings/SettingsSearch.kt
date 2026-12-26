@@ -352,7 +352,7 @@ internal val SettingsSearchIndex: List<SettingsSearchEntry> = run {
         SettingsSearchEntry("展开工具栏", hardware, SettingsRoutes.HardwareKeyboard, "展开 收起 折叠 变短 紧凑 短胶囊 浮窗 浮条 工具栏 工具条 ⋯", section = "工具栏按钮"),
         SettingsSearchEntry("中英文标点", hardware, SettingsRoutes.HardwareKeyboard, "标点 全角 半角 中文标点 英文标点 °， ., 句号 逗号 工具栏 浮窗 按钮", section = "工具栏按钮"),
         SettingsSearchEntry("设置按钮", hardware, SettingsRoutes.HardwareKeyboard, "设置 齿轮 快捷入口 工具栏 浮窗 按钮", section = "工具栏按钮"),
-        SettingsSearchEntry("语音快捷键", hardware, SettingsRoutes.HardwareKeyboard, "Titan 实体键盘 麦克风 转写 语音输入 SYM 快捷键"),
+        SettingsSearchEntry("语音快捷键", hardware, SettingsRoutes.HardwareKeyboard, "Titan 实体键盘 麦克风 转写 语音输入 下侧键 Func2 快捷键"),
         SettingsSearchEntry("逐字首笔筛选", hardware, SettingsRoutes.HardwareKeyboard, "Titan 实体键盘 笔画 过滤", section = "工具快捷键"),
         SettingsSearchEntry("Titan 数字符号行", hardware, SettingsRoutes.HardwareKeyboard, "实体键盘 数字 数字行", anchor = null),
         SettingsSearchEntry("自定义符号", hardware, SettingsRoutes.HardwareKeyboard, "自定义 符号 快捷符号 标点 括号 引号 顿号 浮窗 浮条 工具栏 显示符号", section = "工具栏按钮"),

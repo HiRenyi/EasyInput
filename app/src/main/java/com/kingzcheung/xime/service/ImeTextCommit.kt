@@ -242,6 +242,10 @@ internal class ImeTextCommit(private val service: XimeInputMethodService) {
             com.kingzcheung.xime.settings.SettingsPreferences.isPunctuationCommitsCandidateEnabled(service))
         val submit: suspend () -> Unit = literal@ {
             if (owner != service.uiState.value.inputSessionId) return@literal
+            if (hardware && service.uiState.value.titanEnglish) {
+                service.keyRouter.commitTitanLiteral(text)
+                return@literal
+            }
             if (service.keyRouter.usesDirectFieldInput) {
                 service.keyRouter.commitDirectFieldLiteral(literal)
                 return@literal

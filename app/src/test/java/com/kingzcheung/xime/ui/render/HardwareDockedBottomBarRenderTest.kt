@@ -51,6 +51,7 @@ import com.kingzcheung.xime.ui.theme.LocalKeyboardPalette
 import com.kingzcheung.xime.ui.theme.keyboardBackground
 import com.kingzcheung.xime.ui.theme.resolveKeyboardPalette
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
@@ -70,6 +71,20 @@ import java.io.File
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
 class HardwareDockedBottomBarRenderTest {
     @get:Rule val rule = createAndroidComposeRule<androidx.activity.ComponentActivity>()
+
+    @Test fun titanSideScanRecognizesOnlyBuiltinFuncKeysAndRemappedSideSym() {
+        val binding = com.kingzcheung.xime.settings.VoiceShortcut
+        fun scan(code: Int, hardware: Int, titan: Boolean = true) = binding.titanScan(
+            android.view.KeyEvent(0L, 1L, android.view.KeyEvent.ACTION_DOWN, code, 0, 0, -1, hardware), titan)
+        val sym = android.view.KeyEvent.KEYCODE_SYM
+        val ctrl = android.view.KeyEvent.KEYCODE_CTRL_LEFT
+        assertTrue(binding.FUNC2.matches(sym, false, false, false, false, scan(sym, 250)))
+        assertTrue(binding.FUNC2.matches(sym, false, false, false, false, scan(sym, 0)))
+        assertFalse(binding.FUNC2.matches(sym, false, false, false, false, scan(sym, 253)))
+        assertFalse(binding.FUNC2.matches(ctrl, false, false, false, false, scan(ctrl, 253)))
+        assertFalse(binding.FUNC2.matches(sym, false, false, false, false, scan(sym, 250, false)))
+        assertEquals("下侧键（Func2）", binding.FUNC2.label())
+    }
 
     @Test fun titanInkTapsUndoAndNumberToggle() {
         KeyboardThemes.initFromConfig(ApplicationProvider.getApplicationContext<Context>())

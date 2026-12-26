@@ -45,6 +45,7 @@ data class HardwareKeyboardOptions(
     val toolbarSymbols: List<String> = emptyList(),
     val voiceShortcut: VoiceShortcut? = null,
     val titanStrokes: Boolean = true,
+    val titanDevice: Boolean = false,
     val titanRow: Boolean = false,
     /** 工具栏收起时仍保留显示自定义快捷符号。默认关（收起保持最短胶囊）。 */
     val toolbarSymbolsCollapsed: Boolean = false,
@@ -129,7 +130,9 @@ object HardwareKeyboardPreferences {
 
     fun read(context: Context): HardwareKeyboardOptions {
         val p = SettingsPreferences.getPrefsPublic(context)
-        val titanRow = p.getBoolean(PREFIX + "titan_row", android.os.Build.MODEL.orEmpty().contains("titan", ignoreCase = true))
+        val titanDevice = android.os.Build.MODEL.orEmpty().contains("titan", ignoreCase = true)
+        val titanRow = p.getBoolean(PREFIX + "titan_row", titanDevice)
+        val storedKeys = parseToolbarSymbols(p.getString(PREFIX + TOOLBAR_SYMBOLS, null))
         val followCursor = p.getBoolean(PREFIX + "follow_cursor", true)
         val storedMode = HardwareCandidateMode.fromKey(p.getString(PREFIX + CANDIDATE_MODE, null))
         // Titan 的候选默认贴着数字行，独立记忆选择，关掉数字行后恢复原来的浮窗位置。
@@ -152,6 +155,7 @@ object HardwareKeyboardPreferences {
             lockPosition = p.getBoolean(PREFIX + "lock_position", false),
             voiceShortcut = VoiceShortcut.decode(p.getString(PREFIX + "voice_shortcut", null)),
             titanStrokes = p.getBoolean(PREFIX + "titan_strokes", true),
+            titanDevice = titanDevice,
             titanRow = titanRow,
             fixedEdge = if (titanRow) HardwareToolbarEdge.BOTTOM else HardwareToolbarEdge.fromKey(p.getString(PREFIX + FIXED_EDGE, null)),
             passthroughApps = p.getStringSet(PREFIX + PASSTHROUGH_APPS, null)?.toSet().orEmpty(),
@@ -162,7 +166,7 @@ object HardwareKeyboardPreferences {
             toolbarHandwriting = toolbarButtonOn(p, com.kingzcheung.xime.ui.keyboard.HardwareToolbarButton.HANDWRITING),
             toolbarPunctuation = p.getBoolean(PREFIX + "toolbar_punctuation", true),
             toolbarSettings = toolbarButtonOn(p, com.kingzcheung.xime.ui.keyboard.HardwareToolbarButton.SETTINGS),
-            toolbarSymbols = parseToolbarSymbols(p.getString(PREFIX + TOOLBAR_SYMBOLS, null)),
+            toolbarSymbols = if (titanRow && storedKeys == oldTitanKeys) titanKeys else storedKeys,
             toolbarSymbolsCollapsed = p.getBoolean(PREFIX + "toolbar_symbols_collapsed", false),
             toolbarExpanded = p.getBoolean(PREFIX + "toolbar_expanded", false),
             arrowKeys = HardwareArrowKeys.fromKey(p.getString(PREFIX + ARROW_KEYS, null)),
@@ -254,7 +258,8 @@ object HardwareKeyboardPreferences {
     private const val ARROW_KEYS = "arrow_keys"
     private const val TOOLBAR_SYMBOLS = "toolbar_symbols"
     private const val TOOLBAR_EXPANDED = "hardware_toolbar_expanded"
-    val titanKeys = "1234567890-/".map { it.toString() }
+    private val oldTitanKeys = "1234567890-/".map { it.toString() }
+    val titanKeys = "1234567890.／".map { it.toString() }
     const val MAX_TOOLBAR_SYMBOLS = 12
     const val MAX_TOOLBAR_SYMBOL_LENGTH = 8
     val PRESET_TOOLBAR_SYMBOLS: List<String> = listOf(
