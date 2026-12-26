@@ -144,6 +144,8 @@ internal fun HardwareKeyboardCandidateBar(
     onTitanSwitchLanguage: (() -> Unit)? = null,
     /** Titan 常驻候选栏空闲时右侧「符号」快捷按钮回调。 */
     onTitanOpenSymbols: (() -> Unit)? = null,
+    /** Titan 单行符号候选模式：始终单行、禁用多行展开、保留 1–9 编号与翻页箭头。 */
+    titanSymbolMode: Boolean = false,
     /** 触屏长按或鼠标右键点击某个候选：弹出固定/拆词/忘记菜单。 */
     onCandidateLongPress: ((Int) -> Unit)? = null,
     /** 候选窗内联忘记/即时组句反馈文案（3 秒自动收起）。 */
@@ -550,11 +552,11 @@ internal fun HardwareKeyboardCandidateBar(
                                             onShown = reportFit,
                                             scrollable = true,
                                             commentMode = com.kingzcheung.xime.settings.CandidateCommentMode.HIDE,
-                                            onCandidateLongPress = onCandidateLongPress,
+                                            onCandidateLongPress = if (titanSymbolMode) null else onCandidateLongPress,
                                         )
                                     }
                                 }
-                                if (candidates.isNotEmpty() && gridWords.size > 1) {
+                                if (!titanSymbolMode && candidates.isNotEmpty() && gridWords.size > 1) {
                                     KeyboardToolbarButton({ expanded = true }, Color.Transparent,
                                         modifier = Modifier.testTag("hardware-candidate-expand")) {
                                         Icon(Icons.Default.ExpandMore, "展开候选", tint = visuals.textColor)

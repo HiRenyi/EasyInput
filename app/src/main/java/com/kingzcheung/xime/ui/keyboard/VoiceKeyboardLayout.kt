@@ -4,6 +4,7 @@ import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -22,7 +23,15 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.selected
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -64,9 +73,12 @@ fun VoiceKeyboardLayout(
     val accentColor = KeyboardThemes.getAccentColor(themeId, isDarkTheme)
     val inactiveColor = if (isDarkTheme) Color.Gray.copy(alpha = 0.5f) else Color.White.copy(alpha = 0.9f)
     val activeColor = accentColor
-    
+    val context = LocalContext.current
+    var whisperBoost by remember { mutableStateOf(com.kingzcheung.xime.settings.SettingsPreferences.isSttWhisperBoost(context)) }
+
+    Box(modifier = modifier.fillMaxSize()) {
     Column(
-        modifier = modifier
+        modifier = Modifier
             .fillMaxSize(),
         horizontalAlignment = Alignment.CenterHorizontally
     ) {
@@ -92,8 +104,8 @@ fun VoiceKeyboardLayout(
             }
             
             val statusText = when (recognitionState) {
-                RecognitionState.IDLE -> "长按空格开始说话"
-                RecognitionState.LISTENING -> "正在聆听..."
+                RecognitionState.IDLE -> if (whisperBoost) "气声模式 · 长按空格开始说话" else "长按空格开始说话"
+                RecognitionState.LISTENING -> if (whisperBoost) "气声聆听中..." else "正在聆听..."
                 RecognitionState.PROCESSING -> "正在识别..."
                 RecognitionState.ERROR -> "识别出错"
             }
@@ -255,6 +267,29 @@ fun VoiceKeyboardLayout(
                 modifier = Modifier.padding(top = 8.dp)
             )
         }
+    }
+    Box(
+        Modifier.align(Alignment.TopEnd)
+            .padding(top = 8.dp, end = 12.dp)
+            .clip(RoundedCornerShape(8.dp))
+            .background(if (whisperBoost) accentColor.copy(alpha = 0.22f) else keyTextColor.copy(alpha = 0.1f))
+            .clickable(role = Role.Switch) {
+                whisperBoost = !whisperBoost
+                com.kingzcheung.xime.settings.SettingsPreferences.setSttWhisperBoost(context, whisperBoost)
+            }
+            .padding(horizontal = 10.dp, vertical = 6.dp)
+            .semantics { selected = whisperBoost; contentDescription = "气声增强" }
+            .testTag("voice-layout-whisper-toggle"),
+        contentAlignment = Alignment.Center,
+    ) {
+        Text(
+            text = if (whisperBoost) "气声 · 开" else "气声",
+            color = if (whisperBoost) accentColor else keyTextColor.copy(alpha = 0.72f),
+            fontSize = 12.sp,
+            fontWeight = if (whisperBoost) FontWeight.SemiBold else FontWeight.Normal,
+            maxLines = 1,
+        )
+    }
     }
 }
 

@@ -324,6 +324,86 @@ class HardwareDockedBottomBarRenderTest {
             context, com.kingzcheung.xime.settings.CandidateCommentMode.AUTO)
     }
 
+    @Test fun titanSingleRowSymbolStripKeepsEditorSteadyAndSelectsByNumber() {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        com.kingzcheung.xime.ui.keyboard.AppFonts.initialize(context as android.app.Application)
+        KeyboardThemes.initFromConfig(context)
+        val palette = resolveKeyboardPalette("pure_black", true)
+        var picker by mutableStateOf(com.kingzcheung.xime.service.TitanSymbolPickerState())
+        var toolbar by mutableStateOf<android.graphics.Rect?>(null)
+        var steadyTop by mutableStateOf<Int?>(null)
+        var frame by mutableStateOf(androidx.compose.ui.geometry.Rect.Zero)
+        val committed = mutableListOf<String>()
+        rule.setContent {
+            val density = LocalDensity.current
+            val nav = 48.dp
+            Box(Modifier.width(384.dp).height(480.dp).background(Color(0xFF18202A))
+                .onGloballyPositioned { frame = it.boundsInWindow() }) {
+                val bottom = frame.bottom.toInt()
+                val top = titanDockTopPx(bottom, with(density) { nav.roundToPx() }, density.density,
+                    true, true, toolbar?.top, steadyTop, null)
+                Box(Modifier.align(Alignment.BottomCenter).padding(bottom = with(density) { (bottom - top).toDp() })) {
+                    Box(Modifier.width(360.dp).height(48.dp).background(Color.White).testTag("test-editor"))
+                }
+                Box(Modifier.fillMaxSize().padding(bottom = nav)) {
+                    CompositionLocalProvider(LocalKeyboardPalette provides palette,
+                        LocalKeyboardInputPreferences provides KeyboardInputPreferences()) {
+                        HardwareKeyboardCandidateBar(
+                            inputSessionId = 3L, inputText = "", preeditText = "",
+                            candidates = picker.pageItems, hasNextPage = picker.hasNextPage,
+                            hasPrevPage = picker.hasPrevPage, cursorAnchor = null,
+                            highlightIndex = picker.highlightIndex, cardBackgroundColor = palette.background,
+                            candidateTextColor = palette.candidateText, activeColor = palette.accent,
+                            onPrevious = { picker = picker.pageBy(-1) },
+                            onNext = { picker = picker.pageBy(1) },
+                            onCandidateSelect = { idx ->
+                                val (sym, next) = picker.pickIndex(idx)
+                                picker = next
+                                sym?.let(committed::add)
+                            },
+                            candidateMode = HardwareCandidateMode.FIXED_BOTTOM, fullWidthBottomBar = true,
+                            titanDock = true, onSteadyTopChanged = { steadyTop = it },
+                            titanLanguageLabel = "中", onTitanSwitchLanguage = {},
+                            onTitanOpenSymbols = { picker = picker.toggle(false) },
+                            titanSymbolMode = picker.active, showNumberLabels = true,
+                            avoidBoundsInWindow = toolbar,
+                        )
+                        HardwareKeyboardToolbar(
+                            onShowKeyboard = {}, onEmoji = {}, onClipboard = {}, onSwitchLanguage = {},
+                            backgroundColor = palette.background, contentColor = palette.candidateText,
+                            onBoundsChanged = { toolbar = it }, position = HardwareToolbarPosition(.5f, 1f),
+                            onPositionChange = {}, positionLocked = true, titanRow = true,
+                            customSymbols = com.kingzcheung.xime.settings.HardwareKeyboardPreferences.titanKeys,
+                            onCommitSymbol = { sym ->
+                                if (picker.active && sym.length == 1 && sym[0] in '1'..'9') {
+                                    val (picked, next) = picker.pickDigit(sym[0] - '0')
+                                    picker = next
+                                    picked?.let(committed::add)
+                                }
+                            },
+                        )
+                    }
+                }
+            }
+        }
+        rule.waitForIdle()
+        val idleBottom = rule.onNodeWithTag("test-editor").fetchSemanticsNode().boundsInRoot.bottom
+        rule.onNodeWithTag("titan-idle-symbols").performClick()
+        rule.waitForIdle()
+        // Same single-row height: editor never jumps, no multi-line expand button.
+        assertEquals(idleBottom, rule.onNodeWithTag("test-editor").fetchSemanticsNode().boundsInRoot.bottom, 1f)
+        rule.onNodeWithTag("hardware-candidate-expand").assertDoesNotExist()
+        rule.onNodeWithText("1 ，", substring = true).assertIsDisplayed()
+        // Page down to page 2 and select 3rd item ("「") via bottom number row key "3".
+        rule.onNodeWithTag("hardware-candidate-next").performClick()
+        rule.waitForIdle()
+        assertEquals(idleBottom, rule.onNodeWithTag("test-editor").fetchSemanticsNode().boundsInRoot.bottom, 1f)
+        rule.onNodeWithText("1 （", substring = true).assertIsDisplayed()
+        rule.onNodeWithTag("hardware-toolbar-symbol:3").performClick()
+        rule.runOnIdle { assertEquals(listOf("「"), committed); assertFalse(picker.active) }
+        assertEquals(idleBottom, rule.onNodeWithTag("test-editor").fetchSemanticsNode().boundsInRoot.bottom, 1f)
+    }
+
     @Test fun titanNumericStripIsOneRowAndCommitsEveryKey() {
         KeyboardThemes.initFromConfig(ApplicationProvider.getApplicationContext<Context>())
         val palette = resolveKeyboardPalette("pure_black", true)

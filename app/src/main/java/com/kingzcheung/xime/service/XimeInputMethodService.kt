@@ -662,6 +662,7 @@ class XimeInputMethodService : InputMethodService(), LifecycleOwner, SavedStateR
     private var hardwareCandidateBounds: android.graphics.Rect? = null
     private var hardwareCandidateSteadyTop: Int? = null
     private var hardwarePreeditBounds: android.graphics.Rect? = null
+    private var titanSymbolPicker by mutableStateOf(TitanSymbolPickerState())
     private val glassBlurWindows = mutableMapOf<String, ImeGlassBlurWindow>()
     private val glassSurfaceBounds = mutableMapOf<String, android.graphics.Rect>()
     /** Where [keyboardContainer] sat in the IME window when each of [glassSurfaceBounds] was measured. */
@@ -3631,33 +3632,43 @@ class XimeInputMethodService : InputMethodService(), LifecycleOwner, SavedStateR
                             var toolbarCoversTyping by remember { mutableStateOf(false) }
                             var cardCoversTyping by remember { mutableStateOf(false) }
                             // 实体键盘的候选也按输入语言的写法画汉字（见 inputTextLocaleTag）。
+                            val symbolPicker = titanSymbolPicker.takeIf {
+                                it.active && state.hardwareOptions.titanRow && showToolbar &&
+                                    candidateMode == com.kingzcheung.xime.settings.HardwareCandidateMode.FIXED_BOTTOM
+                            }
                             com.kingzcheung.xime.ui.keyboard.ProvideInputTextLocale(state.inputProfile.language, state.inputProfile.scheme,
                                 keyboardPrefs.traditionalOutput) {
                                 HardwareKeyboardCandidateBar(
                                     inputSessionId = state.inputSessionId,
                                     frostedGlass = glass,
-                                    inputText = if (hardwareEnglish) "" else cand.inputText,
-                                    preeditText = if (hardwareEnglish) "" else cand.shownPreedit(state.inputProfile),
-                                    auxCodeLabel = if (hardwareEnglish) "" else cand.auxCodeLabel,
+                                    inputText = if (symbolPicker != null || hardwareEnglish) "" else cand.inputText,
+                                    preeditText = if (symbolPicker != null || hardwareEnglish) "" else cand.shownPreedit(state.inputProfile),
+                                    auxCodeLabel = if (symbolPicker != null || hardwareEnglish) "" else cand.auxCodeLabel,
                                     showPreedit = keyboardPrefs.showCodeInCandidateBar,
-                                    candidates = hardwareCandidates.windowWords(associationInWindow),
-                                    hasNextPage = hardwareCandidates.hasNextPage,
-                                    hasPrevPage = hardwareCandidates.hasPreviousPage,
+                                    candidates = symbolPicker?.pageItems ?: hardwareCandidates.windowWords(associationInWindow),
+                                    hasNextPage = symbolPicker?.hasNextPage ?: hardwareCandidates.hasNextPage,
+                                    hasPrevPage = symbolPicker?.hasPrevPage ?: hardwareCandidates.hasPreviousPage,
                                     cursorAnchor = state.cursorAnchor.takeIf {
                                         candidateMode == com.kingzcheung.xime.settings.HardwareCandidateMode.FOLLOW_CURSOR
                                     },
-                                    highlightIndex = hardwareHighlight,
+                                    highlightIndex = symbolPicker?.highlightIndex ?: hardwareHighlight,
                                     cardBackgroundColor = cardBg,
                                     candidateTextColor = hardwarePalette.candidateText,
                                     activeColor = hardwarePalette.accent,
                                     selectedTextColor = hardwarePalette.selectedText,
                                     preeditBackgroundColor = hardwarePalette.key,
-                                    comments = hardwareCandidates.comments,
-                                    commentsAreGlosses = hardwareGlosses && !hardwareCandidates.association,
-                                    onPrevious = previousHardwareCandidate.takeUnless { hardwareCandidates.association },
-                                    onNext = nextHardwareCandidate.takeUnless { hardwareCandidates.association },
-                                    onCandidateSelect = selectHardwareCandidate,
-                                    onCandidateLongPress = openHardwareCandidateMenu,
+                                    comments = if (symbolPicker != null) emptyList() else hardwareCandidates.comments,
+                                    commentsAreGlosses = symbolPicker == null && hardwareGlosses && !hardwareCandidates.association,
+                                    onPrevious = if (symbolPicker != null) ({ titanSymbolPicker = titanSymbolPicker.pageBy(-1) })
+                                        else previousHardwareCandidate.takeUnless { hardwareCandidates.association },
+                                    onNext = if (symbolPicker != null) ({ titanSymbolPicker = titanSymbolPicker.pageBy(1) })
+                                        else nextHardwareCandidate.takeUnless { hardwareCandidates.association },
+                                    onCandidateSelect = if (symbolPicker != null) ({ idx ->
+                                        val (sym, next) = titanSymbolPicker.pickIndex(idx)
+                                        titanSymbolPicker = next
+                                        commitTitanPickedSymbol(sym)
+                                    }) else selectHardwareCandidate,
+                                    onCandidateLongPress = if (symbolPicker != null) null else openHardwareCandidateMenu,
                                     bottomDocked = false,
                                     candidateMode = candidateMode,
                                     floatingPosition = candidateFloatPos,
@@ -3672,30 +3683,32 @@ class XimeInputMethodService : InputMethodService(), LifecycleOwner, SavedStateR
                                     titanLanguageLabel = hardwareLanguage,
                                     onTitanSwitchLanguage = { switchHardwareLanguage() },
                                     onTitanOpenSymbols = { handleHardwareTool(HardwareToolShortcut.SYMBOL) },
+                                    titanSymbolMode = symbolPicker != null,
                                     fullWidthBottomBar = fullBottomCandidateStrip,
-                                    forgetNotice = state.forgetUndoMessage,
-                                    onUndoForget = callbacks.onUndoForget.takeIf { CandidateForgetUndo.canUndo.value },
+                                    forgetNotice = if (symbolPicker != null) null else state.forgetUndoMessage,
+                                    onUndoForget = if (symbolPicker != null) null else callbacks.onUndoForget.takeIf { CandidateForgetUndo.canUndo.value },
                                     // 英文直接输入的补全不编号：数字、空格照字面打（hello123），按了选不中（#526），和工具条一样。
-                                    showNumberLabels = hardwareNumbers && (!hardwareCandidates.association || zhuyinAssociationDigits),
+                                    showNumberLabels = symbolPicker != null || (hardwareNumbers && (!hardwareCandidates.association || zhuyinAssociationDigits)),
                                     surface = hardwareSurface,
                                     onPreeditBoundsChanged = { updateHardwarePreeditBounds(it) },
                                     onBoundsChanged = { updateHardwareSurfaceBounds(toolbar = false, it) },
                                     avoidBoundsInWindow = hardwareToolbarBounds.value,
                                     avoidCaret = state.cursorAnchor.takeIf { state.hardwareOptions.avoidEditor },
-                                    onShown = { words, count -> keyRouter.reportHardwareShown(words, count) },
+                                    onShown = { words, count -> if (symbolPicker == null) keyRouter.reportHardwareShown(words, count) },
                                     fixedEdge = fixedEdge,
                                     typingCaret = state.cursorAnchor,
                                     typingEditor = state.editorBounds,
                                     overlapFaded = toolbarCoversTyping,
                                     onCoversTyping = { cardCoversTyping = it },
-                                    onWheelPage = wheelPageHardwareCandidates.takeUnless { hardwareCandidates.association },
-                                    expandedCandidates = fullWindowCandidates.windowWords(associationInWindow),
+                                    onWheelPage = if (symbolPicker != null) ({ dir -> titanSymbolPicker = titanSymbolPicker.pageBy(dir) })
+                                        else wheelPageHardwareCandidates.takeUnless { hardwareCandidates.association },
+                                    expandedCandidates = if (symbolPicker != null) symbolPicker.pageItems else fullWindowCandidates.windowWords(associationInWindow),
                                     // 展开网格放本页剩下的全部候选、能翻页（G5c：原来贴底展开网格的行为，12-13 合并独立候选窗时只剩 10 个、不能翻页）。
-                                    gridCandidates = if (hardwareCandidates.association) null
+                                    gridCandidates = if (symbolPicker != null || hardwareCandidates.association) null
                                         else baseHardwarePresentation.words.drop(hardwareWindow),
                                     // 网格已放到本页最后一个，后面只剩引擎的下一页。
-                                    gridHasNextPage = !hardwareCandidates.association && cand.hasNextPage,
-                                    onGridPage = wheelPageHardwareCandidates.takeUnless { hardwareCandidates.association || hardwareExample },
+                                    gridHasNextPage = symbolPicker == null && !hardwareCandidates.association && cand.hasNextPage,
+                                    onGridPage = if (symbolPicker != null) null else wheelPageHardwareCandidates.takeUnless { hardwareCandidates.association || hardwareExample },
                                 )
                             }
                             var titanWhisperBoost by remember(state.isVoiceMode) {
@@ -3740,7 +3753,21 @@ class XimeInputMethodService : InputMethodService(), LifecycleOwner, SavedStateR
                                 },
                                 symbolsInCollapsed = state.hardwareOptions.toolbarSymbolsCollapsed,
                                 onCommitSymbol = { sym ->
-                                    if (inputReadiness.ticket() != null) {
+                                    if (titanSymbolPicker.active) {
+                                        if (sym.length == 1 && sym[0] in '1'..'9') {
+                                            val (picked, next) = titanSymbolPicker.pickDigit(sym[0] - '0')
+                                            titanSymbolPicker = next
+                                            commitTitanPickedSymbol(picked)
+                                        } else if (sym == ".") {
+                                            titanSymbolPicker = titanSymbolPicker.pageBy(1)
+                                        } else {
+                                            titanSymbolPicker = titanSymbolPicker.close()
+                                            if (inputReadiness.ticket() != null) {
+                                                textCommit.commitLiteralText(sym, preserveWidth = true,
+                                                    hardware = state.titanEnglish || (state.hardwareOptions.titanRow && sym in listOf(".", "／")))
+                                            }
+                                        }
+                                    } else if (inputReadiness.ticket() != null) {
                                         textCommit.commitLiteralText(sym, preserveWidth = true,
                                             hardware = state.titanEnglish || (state.hardwareOptions.titanRow && sym in listOf(".", "／")))
                                     }
@@ -4982,6 +5009,12 @@ class XimeInputMethodService : InputMethodService(), LifecycleOwner, SavedStateR
                 }
             }
             HardwareToolShortcut.SYMBOL -> {
+                val state = uiState.value
+                if (state.isCompact && state.hardwareOptions.titanRow && state.hardwareOptions.showToolbar &&
+                    state.hardwareOptions.candidateMode == com.kingzcheung.xime.settings.HardwareCandidateMode.FIXED_BOTTOM) {
+                    titanSymbolPicker = titanSymbolPicker.toggle(ascii = state.titanEnglish || state.isAsciiMode)
+                    return
+                }
                 // 再按一次 SYM 收起；打开前是浮条就回到浮条。
                 if ((keyboardViewModel.page.value as? KeyboardPage.Overlay)?.route is OverlayRoute.Symbol) {
                     keyboardViewModel.closeOverlay()
@@ -5038,6 +5071,70 @@ class XimeInputMethodService : InputMethodService(), LifecycleOwner, SavedStateR
             if (!hasHardwareKeyboard && !requestLineLayout(connection)) cursorLinePending = false
         }
     }
+    private fun commitTitanPickedSymbol(symbol: String?) {
+        if (symbol != null && inputReadiness.ticket() != null) {
+            textCommit.commitLiteralText(symbol, preserveWidth = true, hardware = true)
+        }
+    }
+
+    private fun handleTitanSymbolKey(keyCode: Int, e: KeyEvent, altChar: Char?, altDigit: Int?): Boolean {
+        if (!titanSymbolPicker.active) return false
+        if (e.isCtrlPressed || e.isMetaPressed) return false
+        val digit = when {
+            altDigit != null && altDigit in KeyEvent.KEYCODE_1..KeyEvent.KEYCODE_9 -> altDigit - KeyEvent.KEYCODE_0
+            !e.isShiftPressed && !e.isAltPressed && keyCode in KeyEvent.KEYCODE_1..KeyEvent.KEYCODE_9 -> keyCode - KeyEvent.KEYCODE_0
+            !e.isShiftPressed && !e.isAltPressed && keyCode in KeyEvent.KEYCODE_NUMPAD_1..KeyEvent.KEYCODE_NUMPAD_9 -> keyCode - KeyEvent.KEYCODE_NUMPAD_0
+            else -> 0
+        }
+        if (digit in 1..TitanSymbolPickerState.PAGE_SIZE) {
+            if (e.repeatCount == 0) {
+                val (sym, next) = titanSymbolPicker.pickDigit(digit)
+                titanSymbolPicker = next
+                commitTitanPickedSymbol(sym)
+            }
+            return true
+        }
+        when {
+            keyCode == KeyEvent.KEYCODE_SPACE || keyCode == KeyEvent.KEYCODE_ENTER || keyCode == KeyEvent.KEYCODE_NUMPAD_ENTER -> {
+                if (e.repeatCount == 0) {
+                    val (sym, next) = titanSymbolPicker.pickHighlighted()
+                    titanSymbolPicker = next
+                    commitTitanPickedSymbol(sym)
+                }
+                return true
+            }
+            keyCode == KeyEvent.KEYCODE_DPAD_DOWN || keyCode == KeyEvent.KEYCODE_PAGE_DOWN ||
+                keyCode == KeyEvent.KEYCODE_EQUALS || keyCode == KeyEvent.KEYCODE_PERIOD ||
+                keyCode == KeyEvent.KEYCODE_RIGHT_BRACKET || altChar == '.' || altChar == '+' || altChar == '=' -> {
+                titanSymbolPicker = titanSymbolPicker.pageBy(1)
+                return true
+            }
+            keyCode == KeyEvent.KEYCODE_DPAD_UP || keyCode == KeyEvent.KEYCODE_PAGE_UP ||
+                keyCode == KeyEvent.KEYCODE_MINUS || keyCode == KeyEvent.KEYCODE_COMMA ||
+                keyCode == KeyEvent.KEYCODE_LEFT_BRACKET || altChar == ',' || altChar == '-' -> {
+                titanSymbolPicker = titanSymbolPicker.pageBy(-1)
+                return true
+            }
+            keyCode == KeyEvent.KEYCODE_DPAD_RIGHT -> {
+                titanSymbolPicker = titanSymbolPicker.moveHighlight(1)
+                return true
+            }
+            keyCode == KeyEvent.KEYCODE_DPAD_LEFT -> {
+                titanSymbolPicker = titanSymbolPicker.moveHighlight(-1)
+                return true
+            }
+            keyCode == KeyEvent.KEYCODE_BACK || keyCode == KeyEvent.KEYCODE_ESCAPE || keyCode == KeyEvent.KEYCODE_DEL -> {
+                if (e.repeatCount == 0) titanSymbolPicker = titanSymbolPicker.close()
+                return true
+            }
+            keyCode in KeyEvent.KEYCODE_A..KeyEvent.KEYCODE_Z && !e.isAltPressed -> {
+                titanSymbolPicker = titanSymbolPicker.close()
+                return false
+            }
+        }
+        return false
+    }
+
     private fun switchHardwareLanguage(mode: com.kingzcheung.xime.settings.LanguageSwitchMode? = null) {
         keyboardViewModel.resetShift()
         keyRouter.handleKeyPress("ime_switch", uiState.value.isAsciiMode, languageSwitchMode = mode)
@@ -5195,7 +5292,8 @@ class XimeInputMethodService : InputMethodService(), LifecycleOwner, SavedStateR
             return true
         }
         if (keyCode == KeyEvent.KEYCODE_BACK &&
-            (com.kingzcheung.xime.ui.keyboard.KeyboardPopupBack.hasOpen ||
+            (titanSymbolPicker.active ||
+                com.kingzcheung.xime.ui.keyboard.KeyboardPopupBack.hasOpen ||
                 keyboardViewModel.page.value is KeyboardPage.Overlay || keyboardCallbacks?.onDismissPreeditEditor != null ||
                 keyboardViewModel.candidatePageExpanded.value ||
                 uiState.value.showKeyboardResize || uiState.value.handwritingExpanded || uiState.value.clipboardSearchVisible ||
@@ -5246,6 +5344,10 @@ class XimeInputMethodService : InputMethodService(), LifecycleOwner, SavedStateR
             val altChar = altLayerChar(e)
             val altDigit = altChar.takeIf { it in '0'..'9' && keyCode !in KeyEvent.KEYCODE_0..KeyEvent.KEYCODE_9 }
                 ?.let { KeyEvent.KEYCODE_0 + (it - '0') }
+            if (titanSymbolPicker.active && altDigit != null && handleTitanSymbolKey(keyCode, e, altChar, altDigit)) {
+                hardwareCandidateNavigationKeys += keyCode
+                return true
+            }
             if (altDigit != null && keyRouter.hardwareComposing() && keyRouter.handleHardwareCandidateKey(altDigit,
                     KeyEvent(e.downTime, e.eventTime, e.action, altDigit, e.repeatCount))) {
                 hardwareCandidateNavigationKeys += keyCode
@@ -5262,6 +5364,10 @@ class XimeInputMethodService : InputMethodService(), LifecycleOwner, SavedStateR
                 runCatching { e.getUnicodeChar(e.metaState) }.getOrDefault(0) == android.view.KeyCharacterMap.PICKER_DIALOG_INPUT.code) {
                 if (e.repeatCount == 0) handleHardwareTool(HardwareToolShortcut.SYMBOL)
                 hardwareTypingKeys += keyCode
+                return true
+            }
+            if (handleTitanSymbolKey(keyCode, e, altChar, altDigit)) {
+                hardwareCandidateNavigationKeys += keyCode
                 return true
             }
             // 键帽上的符号按本机键盘布局认（#757）：Titan 2 的 Alt 符号层、@ # * + 独立键打的符号换成普通键盘上的那个键，
@@ -5483,6 +5589,10 @@ class XimeInputMethodService : InputMethodService(), LifecycleOwner, SavedStateR
         event?.let { hardwareCapsLockState.value = it.isCapsLockOn }
         if (uiState.value.showQuickSendForm && keyCode in listOf(KeyEvent.KEYCODE_ENTER, KeyEvent.KEYCODE_NUMPAD_ENTER)) return true
         // 键盘上开着弹出列表（工具栏按住「翻译」的列表、翻译栏的语言列表）：返回只收起它，什么都不选，键盘留着（12-14）。
+        if (keyCode == KeyEvent.KEYCODE_BACK && titanSymbolPicker.active) {
+            if (event?.isCanceled != true) titanSymbolPicker = titanSymbolPicker.close()
+            return true
+        }
         if (keyCode == KeyEvent.KEYCODE_BACK && com.kingzcheung.xime.ui.keyboard.KeyboardPopupBack.hasOpen) {
             if (event?.isCanceled != true) com.kingzcheung.xime.ui.keyboard.KeyboardPopupBack.dismissTop()
             return true
@@ -6592,6 +6702,7 @@ class XimeInputMethodService : InputMethodService(), LifecycleOwner, SavedStateR
         hardwareCandidateBounds = null
         hardwareCandidateSteadyTop = null
         hardwarePreeditBounds = null
+        titanSymbolPicker = titanSymbolPicker.close()
         updateGlassSurface("hardware-toolbar", null)
         updateGlassSurface("hardware-candidates", null)
         updateGlassSurface("hardware-preedit", null)
