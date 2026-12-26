@@ -93,6 +93,7 @@ class HardwareDockedBottomBarRenderTest {
         KeyboardThemes.initFromConfig(ApplicationProvider.getApplicationContext<Context>())
         val palette = resolveKeyboardPalette("pure_black", true)
         var live by mutableStateOf(true)
+        var whisper by mutableStateOf(false)
         var label by mutableStateOf<String?>("正在听写 · 点此结束")
         var stops = 0
         rule.setContent {
@@ -106,14 +107,19 @@ class HardwareDockedBottomBarRenderTest {
                         onPositionChange = {}, positionLocked = true, titanRow = true,
                         customSymbols = com.kingzcheung.xime.settings.HardwareKeyboardPreferences.titanKeys,
                         voiceActive = live, titanVoiceMessage = label, dismissVoiceMessage = { label = null },
+                        titanWhisperBoost = whisper, onToggleTitanWhisper = {
+                            whisper = !whisper
+                            label = if (whisper) "气声听写中 · 点此结束" else "正在听写 · 点此结束"
+                        },
                         onVoice = { stops++; live = false; label = "请允许麦克风权限" })
                 }
             }
         }
-        rule.onNodeWithTag("titan-voice-stop").assertTextEquals("正在听写 · 点此结束").performClick()
+        rule.onNodeWithTag("titan-whisper-toggle").assertIsDisplayed().performClick()
+        rule.onNodeWithTag("titan-voice-stop").assertTextEquals("气声听写中 · 点此结束").performClick()
         rule.onNodeWithTag("titan-voice-notice").assertTextEquals("请允许麦克风权限").performClick()
         rule.onNodeWithTag("titan-number-row").assertIsDisplayed()
-        rule.runOnIdle { assertEquals(1, stops) }
+        rule.runOnIdle { assertEquals(1, stops); assertTrue(whisper) }
     }
 
     @Test fun titanInkTapsUndoAndNumberToggle() {

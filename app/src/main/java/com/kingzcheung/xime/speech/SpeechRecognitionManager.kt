@@ -521,25 +521,30 @@ class SpeechRecognitionManager(
     private fun createAudioRecord(bufferSecs: Float = 2.0f, preferred: android.media.AudioDeviceInfo? = null): AudioRecord? {
         audioRecordFactory?.let { return it() }
         val bufferSize = (SAMPLE_RATE * bufferSecs).toInt()
-        return try {
-            val record = AudioRecord(
-                MediaRecorder.AudioSource.VOICE_RECOGNITION,
-                SAMPLE_RATE,
-                CHANNEL_CONFIG,
-                AUDIO_FORMAT,
-                bufferSize * 2
-            )
-            if (record.state != AudioRecord.STATE_INITIALIZED) {
+        val whisper = com.kingzcheung.xime.settings.SettingsPreferences.isSttWhisperBoost(context)
+        val sources = if (whisper) intArrayOf(
+            MediaRecorder.AudioSource.UNPROCESSED,
+            MediaRecorder.AudioSource.VOICE_RECOGNITION,
+        ) else intArrayOf(MediaRecorder.AudioSource.VOICE_RECOGNITION)
+        for (source in sources) {
+            try {
+                val record = AudioRecord(
+                    source,
+                    SAMPLE_RATE,
+                    CHANNEL_CONFIG,
+                    AUDIO_FORMAT,
+                    bufferSize * 2
+                )
+                if (record.state == AudioRecord.STATE_INITIALIZED) {
+                    preferred?.let { runCatching { record.setPreferredDevice(it) } }
+                    return record
+                }
                 record.release()
-                null
-            } else {
-                preferred?.let { runCatching { record.setPreferredDevice(it) } }
-                record
+            } catch (e: Exception) {
+                Log.w(TAG, "AudioRecord source=$source unavailable", e)
             }
-        } catch (e: Exception) {
-            Log.e(TAG, "Failed to create AudioRecord", e)
-            null
         }
+        return null
     }
 
     private data class CapturedAudio(val pcm: ByteArray, val language: InputLanguage)
@@ -784,6 +789,8 @@ class SpeechRecognitionManager(
 
                 val buffer = ShortArray((SAMPLE_RATE * BUFFER_SIZE_SECONDS).toInt())
                 val byteBuffer = ByteArray(buffer.size * 2)
+                val whisperEnhancer = WhisperAudioEnhancer()
+                var whisperWasOn = false
                 levels = InputLevelStats(SAMPLE_RATE)
                 var speechDetected = false
                 // 语音前缓冲：保存检测到语音前的若干块，检测到后一起送入 ASR，
@@ -799,6 +806,12 @@ class SpeechRecognitionManager(
                         else audioRecord.read(buffer, 0, buffer.size)
                     if (nread > 0) {
                         drained += nread * 2L
+                        val whisperOn = com.kingzcheung.xime.settings.SettingsPreferences.isSttWhisperBoost(context)
+                        if (whisperOn) {
+                            if (!whisperWasOn) whisperEnhancer.reset()
+                            whisperEnhancer.process(buffer, nread)
+                        }
+                        whisperWasOn = whisperOn
                         levels?.add(buffer, nread)
                         var peak = 0
                         for (i in 0 until nread) {

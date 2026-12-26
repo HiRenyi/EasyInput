@@ -17,11 +17,11 @@ internal fun InputUIState.hardwareDictation(blocked: Boolean, granted: () -> Boo
 internal const val MIC_PERMISSION_HINT = "请在系统权限中允许任易输入法使用麦克风"
 
 // Only short fixed messages go on the compact strip. Provider errors may contain private text.
-internal fun InputUIState.titanDictationLabel(): String? {
+internal fun InputUIState.titanDictationLabel(whisperBoost: Boolean = false): String? {
     if (isVoiceMode) return when (voiceRecognitionState) {
-        RecognitionState.LISTENING -> "正在听写 · 点此结束"
+        RecognitionState.LISTENING -> if (whisperBoost) "气声听写中 · 点此结束" else "正在听写 · 点此结束"
         RecognitionState.ERROR -> "录音异常 · 点此结束"
-        else -> "正在准备语音 · 点此结束"
+        else -> if (whisperBoost) "正在准备气声语音 · 点此结束" else "正在准备语音 · 点此结束"
     }
     val notice = voiceNotice?.takeIf { it.isNotBlank() } ?: return null
     return when {

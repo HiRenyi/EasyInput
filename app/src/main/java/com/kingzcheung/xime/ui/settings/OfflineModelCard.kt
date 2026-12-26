@@ -243,6 +243,22 @@ private fun ModelDownloadAction(id: String, downloads: Map<String, ModelDownload
 @Composable
 internal fun SpeechPunctuationSettings() {
     val context = LocalContext.current
+    var whisperBoost by remember { mutableStateOf(SettingsPreferences.isSttWhisperBoost(context)) }
+    HorizontalDivider(modifier = Modifier.padding(start = 16.dp),
+        color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f))
+    Row(Modifier.fillMaxWidth().settingsSearchAnchor("气声增强").testTag("speech-whisper-boost")
+        .toggleable(value = whisperBoost, role = Role.Switch,
+            onValueChange = { whisperBoost = it; SettingsPreferences.setSttWhisperBoost(context, it) })
+        .padding(16.dp),
+        verticalAlignment = Alignment.CenterVertically) {
+        Column(Modifier.weight(1f)) {
+            Text("气声增强（夜间耳语）", style = MaterialTheme.typography.bodyLarge)
+            Text("夜间轻声或气声口述时，滤除贴近喷麦并自动增益高频辅音、放宽停顿分句",
+                style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        }
+        Switch(checked = whisperBoost, onCheckedChange = null,
+            colors = settingsSwitchColors())
+    }
     var autoPunctuation by remember { mutableStateOf(SettingsPreferences.isSttAutoPunctuation(context)) }
     HorizontalDivider(modifier = Modifier.padding(start = 16.dp),
         color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f))

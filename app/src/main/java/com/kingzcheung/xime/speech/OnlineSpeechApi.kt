@@ -311,7 +311,9 @@ object OnlineSpeechApi {
     internal fun liveSession(context: Context, onPartial: (String) -> Unit): VolcengineSpeechApi.LiveSession? {
         val config = runtimeConfig(context)
         if (config.bodyTemplate.isNotBlank() || config.apiKey.isBlank() || !config.apiKey.all { it in '!'..'~' } || !VolcengineSpeechApi.isLive(config.baseUrl)) return null
-        return VolcengineSpeechApi.LiveSession(client, config.baseUrl, config.appId, config.apiKey, config.model, ::httpError, personalHotwords(context), onPartial)
+        return VolcengineSpeechApi.LiveSession(client, config.baseUrl, config.appId, config.apiKey, config.model,
+            ::httpError, personalHotwords(context), onPartial,
+            whisperBoost = com.kingzcheung.xime.settings.SettingsPreferences.isSttWhisperBoost(context))
     }
 
     /** 发一次识别请求，返回文字。HTTP 失败抛 [HttpFailure]。 */

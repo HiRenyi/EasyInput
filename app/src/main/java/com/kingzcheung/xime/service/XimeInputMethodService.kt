@@ -3698,6 +3698,9 @@ class XimeInputMethodService : InputMethodService(), LifecycleOwner, SavedStateR
                                     onGridPage = wheelPageHardwareCandidates.takeUnless { hardwareCandidates.association || hardwareExample },
                                 )
                             }
+                            var titanWhisperBoost by remember(state.isVoiceMode) {
+                                mutableStateOf(SettingsPreferences.isSttWhisperBoost(this@XimeInputMethodService))
+                            }
                             if (showToolbar) HardwareKeyboardToolbar(
                                 frostedGlass = glass,
                                 selectedTextColor = hardwarePalette.selectedText,
@@ -3708,8 +3711,14 @@ class XimeInputMethodService : InputMethodService(), LifecycleOwner, SavedStateR
                                 // 「语音转文本」关着时物理键盘工具条不放麦克风；「浮窗按钮」里关掉的也不放。
                                 onVoice = if (state.isVoiceMode || (state.isSttEnabled && state.hardwareOptions.toolbarVoice))
                                     ({ handleHardwareTool(HardwareToolShortcut.MICROPHONE) }) else null,
-                                titanVoiceMessage = if (state.hardwareOptions.titanRow) state.titanDictationLabel() else null,
+                                titanVoiceMessage = if (state.hardwareOptions.titanRow)
+                                    state.titanDictationLabel(titanWhisperBoost) else null,
                                 dismissVoiceMessage = { voiceRecognitionHandler.dismissVoiceNotice() },
+                                titanWhisperBoost = titanWhisperBoost,
+                                onToggleTitanWhisper = {
+                                    titanWhisperBoost = !titanWhisperBoost
+                                    SettingsPreferences.setSttWhisperBoost(this@XimeInputMethodService, titanWhisperBoost)
+                                },
                                 onHandwriting = if (state.hardwareOptions.toolbarHandwriting) ({ openHandwritingFromHardware() }) else null,
                                 showEmoji = state.hardwareOptions.toolbarEmoji,
                                 showClipboard = state.hardwareOptions.toolbarClipboard,

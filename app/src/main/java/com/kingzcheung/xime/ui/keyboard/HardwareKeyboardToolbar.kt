@@ -135,6 +135,8 @@ internal fun HardwareKeyboardToolbar(
     onVoice: (() -> Unit)? = null,
     titanVoiceMessage: String? = null,
     dismissVoiceMessage: () -> Unit = {},
+    titanWhisperBoost: Boolean = false,
+    onToggleTitanWhisper: (() -> Unit)? = null,
     voiceActive: Boolean = false,
     /** 浮窗上的「手写」：打开屏幕上的手写板（能切公式）。null 时不放这个按钮。 */
     onHandwriting: (() -> Unit)? = null,
@@ -553,11 +555,27 @@ internal fun HardwareKeyboardToolbar(
             var showDigits by remember(onTitanStroke != null) { mutableStateOf(false) }
             if (numbersOnly && ((voiceActive && onVoice != null) || titanVoiceMessage != null)) {
                 val action = if (voiceActive && onVoice != null) onVoice else dismissVoiceMessage
-                Box(Modifier.width(stripWidth).height(TITAN_ROW_DP.dp).clickable(onClick = action)
-                    .testTag(if (voiceActive) "titan-voice-stop" else "titan-voice-notice"),
-                    contentAlignment = Alignment.Center) {
-                    Text(titanVoiceMessage ?: "正在准备语音 · 点此结束", color = accentColor,
-                        fontSize = 16.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                Row(Modifier.width(stripWidth).height(TITAN_ROW_DP.dp),
+                    verticalAlignment = Alignment.CenterVertically) {
+                    Box(Modifier.weight(1f).height(TITAN_ROW_DP.dp).clickable(onClick = action)
+                        .testTag(if (voiceActive) "titan-voice-stop" else "titan-voice-notice"),
+                        contentAlignment = Alignment.Center) {
+                        Text(titanVoiceMessage ?: "正在准备语音 · 点此结束", color = accentColor,
+                            fontSize = 16.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    }
+                    if (voiceActive && onToggleTitanWhisper != null) {
+                        Box(Modifier.padding(end = 6.dp)
+                            .clip(RoundedCornerShape(8.dp))
+                            .background(if (titanWhisperBoost) accentColor.copy(alpha = 0.22f) else protectedContentColor.copy(alpha = 0.08f))
+                            .clickable(role = Role.Switch, onClick = onToggleTitanWhisper)
+                            .padding(horizontal = 10.dp, vertical = 6.dp)
+                            .semantics { selected = titanWhisperBoost; contentDescription = "气声增强" }
+                            .testTag("titan-whisper-toggle"),
+                            contentAlignment = Alignment.Center) {
+                            Text("气声", color = if (titanWhisperBoost) accentColor else protectedContentColor.copy(alpha = 0.72f),
+                                fontSize = 13.sp, fontWeight = if (titanWhisperBoost) FontWeight.SemiBold else FontWeight.Normal, maxLines = 1)
+                        }
+                    }
                 }
             } else if (numbersOnly && onTitanStroke != null && !showDigits) {
                 TitanStrokeStrip(stripWidth, protectedContentColor, accentColor, onTitanStroke, onTitanUndo) { showDigits = true }

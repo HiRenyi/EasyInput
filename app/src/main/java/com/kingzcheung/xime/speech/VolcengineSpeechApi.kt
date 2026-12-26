@@ -106,7 +106,7 @@ internal object VolcengineSpeechApi {
         }
 
     /** 第一帧的请求参数：16 kHz 单声道 16 位 PCM；加标点、数字转阿拉伯数字。不传语种，中英混说交给接口自己认。 */
-    fun requestJson(webSocketUrl: String? = null, hotwords: String = ""): JSONObject = JSONObject()
+    fun requestJson(webSocketUrl: String? = null, hotwords: String = "", whisperBoost: Boolean = false): JSONObject = JSONObject()
         .put("user", JSONObject().put("uid", "cyime"))
         .put("audio", JSONObject().put("format", "pcm").put("codec", "raw").put("rate", SAMPLE_RATE)
             .put("bits", 16).put("channel", 1))
@@ -121,8 +121,8 @@ internal object VolcengineSpeechApi {
                     uri.host.equals(HOST, ignoreCase = true) && uri.userInfo == null &&
                     (uri.port == -1 || uri.port == 443) && uri.rawPath?.trimEnd('/') == "/api/v3/sauc/bigmodel_async") {
                     put("enable_nonstream", true)
-                    // 二遍按 800 ms 静音分句。整段 text 缺失时仍可用服务返回的完整分句定稿。
-                    put("end_window_size", 800)
+                    // 气声耳语停顿更轻更长，适当放宽静音分句窗口（1200 ms），避免把一句切碎。
+                    put("end_window_size", if (whisperBoost) 1200 else 800)
                     put("show_utterances", true)
                 }
             })
@@ -344,10 +344,11 @@ internal object VolcengineSpeechApi {
         private val httpError: (Int, String?) -> String,
         private val hotwords: String,
         private val onPartial: (String) -> Unit,
+        private val whisperBoost: Boolean = false,
     ) {
         constructor(client: OkHttpClient, baseUrl: String, appId: String, apiKey: String, model: String,
             httpError: (Int, String?) -> String, onPartial: (String) -> Unit) :
-            this(client, baseUrl, appId, apiKey, model, httpError, "", onPartial)
+            this(client, baseUrl, appId, apiKey, model, httpError, "", onPartial, false)
 
         private val url = endpoint(baseUrl)
         internal val officialStream = PersonalHotwords.allowed(url)
@@ -432,7 +433,7 @@ internal object VolcengineSpeechApi {
         private val listener = object : WebSocketListener() {
             override fun onOpen(webSocket: WebSocket, response: Response) {
                 synchronized(lock) {
-                    if (!webSocket.send(encodeFullClientRequest(requestJson(url, hotwords)).toByteString())) return
+                    if (!webSocket.send(encodeFullClientRequest(requestJson(url, hotwords, whisperBoost)).toByteString())) return
                     opened = true
                     queued.forEach(::send)
                     queued.clear()

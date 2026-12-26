@@ -163,6 +163,7 @@ object SettingsPreferences {
     const val KEY_STT_DEBUG_RECORD = "stt_debug_record"
     const val KEY_STT_WHOLE_SENTENCE = "stt_whole_sentence"
     const val KEY_STT_AUTO_PUNCTUATION = "stt_auto_punctuation"
+    const val KEY_STT_WHISPER_BOOST = "stt_whisper_boost"
     const val KEY_STT_PUNCTUATION_COMMA = "stt_punctuation_comma"
     const val KEY_STT_PUNCTUATION_PERIOD = "stt_punctuation_period"
     const val KEY_STT_PUNCTUATION_QUESTION = "stt_punctuation_question"
@@ -1484,6 +1485,10 @@ object SettingsPreferences {
     }
 
     /** 自动加标点开着时逐项选留哪些模型标点；默认全留（打开自动加标点就和原来一样带全部标点）。 */
+    fun isSttWhisperBoost(context: Context) = getPrefs(context).getBoolean(KEY_STT_WHISPER_BOOST, false)
+    fun setSttWhisperBoost(context: Context, enabled: Boolean) =
+        getPrefs(context).edit().putBoolean(KEY_STT_WHISPER_BOOST, enabled).apply()
+
     fun isSttPunctuationComma(context: Context) = getPrefs(context).getBoolean(KEY_STT_PUNCTUATION_COMMA, true)
     fun setSttPunctuationComma(context: Context, enabled: Boolean) =
         getPrefs(context).edit().putBoolean(KEY_STT_PUNCTUATION_COMMA, enabled).apply()
