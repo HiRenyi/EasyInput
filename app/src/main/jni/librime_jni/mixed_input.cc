@@ -454,6 +454,11 @@ std::map<const Engine*, an<MixedCandidate>>& Produced() {
   return produced;
 }
 
+std::map<const Engine*, std::vector<an<MixedCandidate>>>& ProducedExtras() {
+  static std::map<const Engine*, std::vector<an<MixedCandidate>>> extras;
+  return extras;
+}
+
 // The menu's first candidates for each input typed so far that read all of it in Chinese, with whether the letters
 // spell each in full: while the letters before the first English word were typed, the menu showed them read with
 // everything the main translator weighs (CyLM, the user dictionary, context). The piece the input starts with takes
@@ -501,6 +506,7 @@ class MixedTranslator : public Translator {
   }
   ~MixedTranslator() override {
     Produced().erase(engine_);
+    ProducedExtras().erase(engine_);
     MenuFirsts().erase(engine_);
     option_.disconnect();
     commit_.disconnect();
@@ -510,16 +516,136 @@ class MixedTranslator : public Translator {
   an<Translation> Query(const std::string& input, const Segment& segment) override {
     if (!engine_) return nullptr;
     Produced().erase(engine_);
+    ProducedExtras().erase(engine_);
     if (auto candidate = Make(input, segment)) Produced()[engine_] = candidate;
     return nullptr;
   }
 
  private:
+  void CollectMergedStandalone(const std::string& input, const Segment& segment) {
+    const size_t n = input.size();
+    if (n < 2 || n > kMaxWord) return;
+    const auto& lex = Lexicon::Get();
+    const auto& nodes = lex.nodes();
+    if (nodes.empty()) return;
+
+    std::vector<int> frontier{0};
+    std::vector<int> next_frontier;
+    std::unordered_set<int> visited_step;
+    for (size_t i = 0; i < n && !frontier.empty(); ++i) {
+      const unsigned char key = static_cast<unsigned char>(input[i]);
+      if (key >= 128 || keys_.letters[key].empty()) return;
+      next_frontier.clear();
+      visited_step.clear();
+      for (int u : frontier) {
+        for (char c : keys_.letters[key]) {
+          const int v = nodes[u].next[c - 'a'];
+          if (v >= 0 && visited_step.insert(v).second) {
+            next_frontier.push_back(v);
+            if (next_frontier.size() >= 256) break;
+          }
+        }
+        if (next_frontier.size() >= 256) break;
+      }
+      frontier.swap(next_frontier);
+    }
+    if (frontier.empty()) return;
+
+    auto is_renyi_term = [](const std::string& lower) {
+      for (const auto term : renyi::kTerms) {
+        if (term == lower) return true;
+      }
+      return false;
+    };
+    auto score_word = [&](const Word& w, bool completion) -> double {
+      const std::string lower = LowerOf(w.text);
+      const bool renyi_term = is_renyi_term(lower);
+      const bool inner_caps = w.text.size() > 1 && std::any_of(w.text.begin() + 1, w.text.end(),
+                                                               [](char c) { return c >= 'A' && c <= 'Z'; });
+      double s = (renyi_term ? 1000000.0 : 0.0) +
+                 (w.chat_weight > 0 ? 10000.0 + std::log(static_cast<double>(w.chat_weight) + 1.0) * 1000.0 : 0.0) +
+                 static_cast<double>(w.weight) +
+                 ((w.caps || inner_caps) ? 500.0 : 0.0);
+      if (completion && w.text.size() > n) {
+        s -= 120.0 * static_cast<double>(w.text.size() - n);
+      } else if (!completion && (w.weight > 1 || w.chat_weight > 0 || w.caps || inner_caps || renyi_term)) {
+        s += 2000.0;
+      }
+      return s;
+    };
+
+    struct ScoredWord {
+      int id;
+      double score;
+      bool completion;
+    };
+    std::vector<ScoredWord> all_hits;
+    for (int u : frontier) {
+      for (int id : nodes[u].words) {
+        const auto& w = lex.word(id);
+        const std::string lower = LowerOf(w.text);
+        const bool inner_caps = w.text.size() > 1 && std::any_of(w.text.begin() + 1, w.text.end(),
+                                                                 [](char c) { return c >= 'A' && c <= 'Z'; });
+        const bool strong = w.weight > 1 || w.chat_weight > 0 || w.caps || inner_caps || is_renyi_term(lower);
+        if (n == 2) {
+          if (!kTwoLetter.count(lower)) continue;
+        } else if (n == 3) {
+          if (!(w.chat_weight >= 1134 || w.weight >= 5000 || w.caps || inner_caps || is_renyi_term(lower))) continue;
+        } else if (n == 4) {
+          if (!strong) continue;
+        }
+        all_hits.push_back({id, score_word(w, false), false});
+      }
+    }
+
+    if (n >= 5) {
+      std::vector<std::pair<int, size_t>> queue;
+      queue.reserve(512);
+      std::unordered_set<int> seen_nodes;
+      for (int u : frontier) {
+        if (seen_nodes.insert(u).second) queue.push_back({u, n});
+      }
+      for (size_t qi = 0; qi < queue.size() && qi < 1536; ++qi) {
+        const int u = queue[qi].first;
+        const size_t depth = queue[qi].second;
+        if (depth > n) {
+          for (int id : nodes[u].words) {
+            const auto& w = lex.word(id);
+            const bool inner_caps = w.text.size() > 1 && std::any_of(w.text.begin() + 1, w.text.end(),
+                                                                     [](char c) { return c >= 'A' && c <= 'Z'; });
+            if (!(w.weight > 1 || w.chat_weight > 0 || w.caps || inner_caps)) continue;
+            all_hits.push_back({id, score_word(w, true), true});
+          }
+        }
+        if (depth >= kMaxWord) continue;
+        for (int nxt : nodes[u].next) {
+          if (nxt >= 0 && queue.size() < 1536 && seen_nodes.insert(nxt).second) {
+            queue.push_back({nxt, depth + 1});
+          }
+        }
+      }
+    }
+    std::stable_sort(all_hits.begin(), all_hits.end(),
+                     [](const ScoredWord& a, const ScoredWord& b) { return a.score > b.score; });
+
+    std::vector<an<MixedCandidate>> out;
+    std::set<std::string> seen_lower;
+    for (const auto& h : all_hits) {
+      if (out.size() >= 2) break;
+      const auto& w = lex.word(h.id);
+      const std::string lower = LowerOf(w.text);
+      if (!seen_lower.insert(lower).second) continue;
+      out.push_back(New<MixedCandidate>(segment.start, segment.start + n, w.text, 0.0, 0, false,
+                                        h.completion, false, false));
+    }
+    if (!out.empty()) ProducedExtras()[engine_] = std::move(out);
+  }
+
   an<MixedCandidate> Make(const std::string& raw, const Segment& segment) {
     if (!engine_->context()->get_option(kOption) || !pinyin_) return nullptr;
     if (!segment.HasTag("abc")) return nullptr;
     const size_t n = raw.size();
-    if (n < 3 || n > kMaxInput) return nullptr;
+    if ((keys_.merged ? n < 2 : n < 3) || n > kMaxInput) return nullptr;
     for (char c : raw) if (!IsLetter(c) && c != '\'') return nullptr;
     // Keep the spelling used for word search and cached Chinese pieces in
     // step with the main translation. Identical taps and swipes have different readings.
@@ -541,6 +667,11 @@ class MixedTranslator : public Translator {
     }
     const T9NgramModel* model = model_.get();
     SyncAutoAux();
+
+    if (keys_.merged && !separated && engine_->context()->get_property("cyime_aux").empty()) {
+      CollectMergedStandalone(input, segment);
+    }
+    if (n < 3) return nullptr;
 
     if (!keys_.merged && !separated && engine_->context()->get_property("cyime_aux").empty()) {
       auto literal = renyi::LiteralTerms(raw, LowerOf(raw));
@@ -1183,10 +1314,12 @@ class MixedOrder : public Filter {
     }
     Remember(head, composition.back());
     const auto produced = Produced().find(engine_);
-    if (produced == Produced().end() || !produced->second) return Rejoin(head, translation);
-    const an<MixedCandidate> mixed = produced->second;
-    if (composition.back().start != mixed->start() || composition.back().end != mixed->end())
-      return Rejoin(head, translation);
+    const an<MixedCandidate> mixed = (produced != Produced().end()) ? produced->second : nullptr;
+    const auto extras_it = ProducedExtras().find(engine_);
+    const bool has_extras = extras_it != ProducedExtras().end() && !extras_it->second.empty();
+    if (!mixed && !has_extras) return Rejoin(head, translation);
+    bool placed_main = false;
+    if (mixed && composition.back().start == mixed->start() && composition.back().end == mixed->end()) {
     an<Candidate> first = head.empty() ? nullptr : head.front();
     const bool covers = first && first->start() == mixed->start() && first->end() == mixed->end();
     // Whether the first candidate is what was typed, if pinyin was meant: the letters read as whole syllables (the
@@ -1277,6 +1410,22 @@ class MixedOrder : public Filter {
         return c && c->text() == mixed->text() && c->start() == mixed->start() && c->end() == mixed->end();
       }), head.end());
       head.insert(head.begin() + std::min<size_t>(place, head.size()), mixed);
+      placed_main = true;
+    }
+    }
+    if (has_extras) {
+      const bool prefer_extras_second = !placed_main || !mixed || (!mixed->explicit_word() && !mixed->scored());
+      size_t insert_at = std::min<size_t>(prefer_extras_second ? 1 : 2, head.size());
+      for (const auto& extra : extras_it->second) {
+        if (!extra || composition.back().start != extra->start() || composition.back().end != extra->end()) continue;
+        const std::string extra_lower = LowerOf(extra->text());
+        const bool dup = std::any_of(head.begin(), head.end(), [&](const an<Candidate>& c) {
+          return c && LowerOf(c->text()) == extra_lower;
+        });
+        if (dup) continue;
+        head.insert(head.begin() + std::min<size_t>(insert_at, head.size()), extra);
+        ++insert_at;
+      }
     }
     return Rejoin(head, translation);
   }
