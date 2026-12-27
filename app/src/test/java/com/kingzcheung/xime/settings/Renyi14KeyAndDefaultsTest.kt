@@ -169,4 +169,28 @@ class Renyi14KeyAndDefaultsTest {
         val appended = custom.appendKey("e")!!
         assertEquals(listOf('e', 'r'), appended.currentChoices())
     }
+
+    @Test fun merged14SwipeSymbolsPreserveExactHalfWidthOrderInChineseMode() {
+        val keys = FourteenKeySymbols.keys
+        assertEquals(
+            listOf("1", "2", "3", "4", "5", "6", "7", "8", "9", "0", "\"", "@", "#", "%"),
+            keys.map { MergedKeySymbols.up(keys).getValue(it) },
+        )
+        assertEquals(
+            listOf("，", "。", "-", "~", "/", "\\", "*", ">", "！", "？", "_", "【", "】", "……"),
+            keys.map { MergedKeySymbols.down(keys).getValue(it) },
+        )
+        // Verify half-width ASCII symbols stay strictly half-width on Chinese screen keyboard.
+        for (sym in listOf("-", "~", "/", "\\", "*", ">", "\"", "@", "#", "%", "_")) {
+            assertEquals(
+                sym,
+                com.kingzcheung.xime.service.keyboardLiteralWidth(
+                    text = sym,
+                    full = true,
+                    japanese = false,
+                    chineseKeyboard = true,
+                ),
+            )
+        }
+    }
 }

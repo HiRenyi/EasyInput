@@ -75,16 +75,15 @@ class QwertySwipeSymbolsTest {
     @Test fun fourteenKeyPresetIsDigitsThenSymbols() {
         assertEquals(listOf("qw", "er", "ty", "ui", "op", "as", "df", "gh", "jk", "l", "zx", "cv", "bn", "m"),
             FourteenKeySymbols.keys)
-        // 前两排上方 1-0；第三排上方 、：！？。
-        assertEquals(listOf("1", "2", "3", "4", "5", "6", "7", "8", "9", "0", "、", "：", "！", "？"),
+        // 前两排上方 1-0；第三排上方 " @ # %。
+        assertEquals(listOf("1", "2", "3", "4", "5", "6", "7", "8", "9", "0", "\"", "@", "#", "%"),
             FourteenKeySymbols.keys.map { FourteenKeySymbols.up.getValue(it) })
-        // 前两排下方半角运算/网址符号，@ # % * 在 Shift+2/3/5/8 的位置，（ ）在 9、0 下；第三排下方 …… ～ 《 》。
-        assertEquals(listOf("+", "@", "#", "/", "%", "-", "_", "*", "（", "）", "……", "～", "《", "》"),
+        // 前两排下方按高频中英混输顺序：1:， 2:。 3:- 4:~ 5:/ 6:\ 7:* 8:> 9:！ 0:？；第三排下方 _ 【 】 ……。
+        assertEquals(listOf("，", "。", "-", "~", "/", "\\", "*", ">", "！", "？", "_", "【", "】", "……"),
             FourteenKeySymbols.keys.map { FourteenKeySymbols.down.getValue(it) })
-        // 28 个位置不重复，也不和空格两边的逗号句号重复。
+        // 28 个位置互不重复。
         val all = FourteenKeySymbols.up.values + FourteenKeySymbols.down.values
         assertEquals(28, all.toSet().size)
-        assertTrue(all.none { it in setOf("，", "。", ",", ".") })
     }
 
     @Test fun fourteenKeyEditorOverridesWinAndEmptyMeansNoSymbol() {

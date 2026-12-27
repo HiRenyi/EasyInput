@@ -9,11 +9,12 @@ import com.kingzcheung.xime.keyboard.GestureAction
  */
 internal object MergedKeySymbols {
     private val digitUp = listOf("1", "2", "3", "4", "5", "6", "7", "8", "9", "0")
-    private val digitDown = listOf("+", "@", "#", "/", "%", "-", "_", "*", "（", "）")
-    // 各 16 个：自建布局最多 25 个键（合并一组），前 10 个之外最多 15 个，都排得下。
-    // 成对的排在相邻两格，14/17/18 键都不会只拿到半对（18 键第 8 个是 ——）。
-    private val restUp = listOf("、", "：", "！", "？", "；", "·", "¥", "——", "【", "】", "「", "」", "『", "』", "$", "€")
-    private val restDown = listOf("……", "～", "《", "》", "&", "=", "'", "\"", "[", "]", "<", ">", "\\", "|", "`", "^")
+    // Kevin 定制顺序（1-0 下方直接放高频中英混输符号，半角符号在中文双拼下原样半角上屏）：
+    // 1:， 2:。 3:- 4:~ 5:/ 6:\ 7:* 8:> 9:！ 0:？
+    private val digitDown = listOf("，", "。", "-", "~", "/", "\\", "*", ">", "！", "？")
+    // 第三排起（14 键 zx/cv/bn/m 上方依次为 " @ # %，下方依次为 _ 【 】 ……）；其余供 17/18 键及自建多键布局使用。
+    private val restUp = listOf("\"", "@", "#", "%", "、", "：", "；", "·", "¥", "——", "「", "」", "『", "』", "$", "€")
+    private val restDown = listOf("_", "【", "】", "……", "（", "）", "&", "=", "《", "》", "[", "]", "'", "+", "|", "`")
 
     private fun table(keys: List<String>, digits: List<String>, rest: List<String>) = keys.withIndex().associate { (index, key) ->
         key to if (index < digits.size) digits[index] else rest.getOrElse(index - digits.size) { "" }

@@ -16,11 +16,11 @@ internal object FourteenKeySymbols {
     val up = preset(
         "1", "2", "3", "4", "5",
         "6", "7", "8", "9", "0",
-        "、", "：", "！", "？")
+        "\"", "@", "#", "%")
     val down = preset(
-        "+", "@", "#", "/", "%",
-        "-", "_", "*", "（", "）",
-        "……", "～", "《", "》")
+        "，", "。", "-", "~", "/",
+        "\\", "*", ">", "！", "？",
+        "_", "【", "】", "……")
     /** 键 id 原样返回；拆开的单个字母返回它所在的双字母键（w → qw），其他键原样返回。 */
     fun keyOf(key: String): String = MergedKeySymbols.ownerOf(keys, key)
     private const val PREFIX = "k14_symbols_zh_"

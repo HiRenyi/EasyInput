@@ -57,7 +57,7 @@ class CornerHintConsistencyTest {
     private val mergedBoards = listOf(Board("pinyin_14jian"), Board("double_pinyin_flypy_14jian"),
         Board("pinyin_17jian"), Board("pinyin_18jian"), Board(merged))
 
-    private val pairs = listOf("（" to "）", "《" to "》", "【" to "】", "「" to "」", "『" to "』", "[" to "]", "<" to ">")
+    private val pairs = listOf("（" to "）", "《" to "》", "【" to "】", "「" to "」", "『" to "』", "[" to "]")
 
     private fun use(board: Board) {
         LetterLayouts.setForTest(InputLanguage.ENGLISH, board.englishArrangement)
