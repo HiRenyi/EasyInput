@@ -11,9 +11,9 @@ import android.content.Context
 internal object CustomLayoutSymbols {
     private fun prefix(layoutId: String) = "custom_layout_symbols_${layoutId}_"
 
-    /** 符号设置页按这几排画键：只留字母键，分号键、空位不带角标。 */
+    /** 符号设置页按这几排画键：保留字母键与分号键（分号键默认上滑 `:`、下滑 `|`，并可在设置页自由修改）。 */
     fun rows(layout: CustomKeyboardLayout): List<List<String>> = layout.typingRows()
-        .map { row -> row.filter { cell -> cell.isNotEmpty() && cell.all { it in 'a'..'z' } } }
+        .map { row -> row.filter { cell -> cell == MergedKeySymbols.SEMICOLON_KEY || (cell.isNotEmpty() && cell.all { it in 'a'..'z' }) } }
         .filter { it.isNotEmpty() }
     /** 读顺序，和键盘上 [MergedKeySymbols] 排预设用的是同一串。 */
     fun keys(layout: CustomKeyboardLayout): List<String> = rows(layout).flatten()

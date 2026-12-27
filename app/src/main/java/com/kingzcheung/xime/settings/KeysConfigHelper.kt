@@ -2093,7 +2093,9 @@ object KeysConfigHelper {
                 if (profile.language != InputLanguage.CHINESE) return config[normalized]
                 val fourteen = profile.layout == InputLayout.MERGED14
                 val keys = if (fourteen) FourteenKeySymbols.keys
-                    else zhRows.flatten().filter { cell -> cell.isNotEmpty() && cell.all { it in 'a'..'z' } }
+                    else zhRows.flatten().filter { cell ->
+                        cell == MergedKeySymbols.SEMICOLON_KEY || (cell.isNotEmpty() && cell.all { it in 'a'..'z' })
+                    }
                 val owner = MergedKeySymbols.ownerOf(keys, normalized)
                 if (owner !in keys) return config[normalized]
                 // 自建布局的手势表按旧的位置填过 swipe，不算用户写的；内置 14/17/18 键只认 xime.custom.yaml 写的。

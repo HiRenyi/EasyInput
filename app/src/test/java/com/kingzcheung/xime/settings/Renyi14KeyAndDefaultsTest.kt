@@ -181,7 +181,7 @@ class Renyi14KeyAndDefaultsTest {
             keys.map { MergedKeySymbols.down(keys).getValue(it) },
         )
         // Verify half-width ASCII symbols stay strictly half-width on Chinese screen keyboard.
-        for (sym in listOf("-", "~", "/", "\\", "*", ">", "\"", "@", "#", "%", "_")) {
+        for (sym in listOf("-", "~", "/", "\\", "*", ">", "\"", "@", "#", "%", "_", ":", "|")) {
             assertEquals(
                 sym,
                 com.kingzcheung.xime.service.keyboardLiteralWidth(
@@ -192,5 +192,28 @@ class Renyi14KeyAndDefaultsTest {
                 ),
             )
         }
+
+        // Custom 14-key + semicolon layout: ';' gets ':' up and '|' down without shifting any letter key.
+        val layoutWithSemi = CustomKeyboardLayout(
+            id = "custom_14_semi_test",
+            name = "14键加分号",
+            rows = listOf(
+                listOf("qw", "er", "ty", "ui", "op"),
+                listOf("as", "df", "gh", "jk", "l", ";"),
+                listOf("zx", "cv", "bn", "m"),
+            ),
+        )
+        val keysWithSemi = CustomLayoutSymbols.keys(layoutWithSemi)
+        assertTrue(";" in keysWithSemi)
+        assertEquals(":", MergedKeySymbols.up(keysWithSemi).getValue(";"))
+        assertEquals("|", MergedKeySymbols.down(keysWithSemi).getValue(";"))
+        // Letter keys after ';' (zx/cv/bn/m) keep exact same symbols without shifting!
+        assertEquals("\"", MergedKeySymbols.up(keysWithSemi).getValue("zx"))
+        assertEquals("_", MergedKeySymbols.down(keysWithSemi).getValue("zx"))
+        assertEquals("……", MergedKeySymbols.down(keysWithSemi).getValue("m"))
+        // User override on ';' works cleanly.
+        val edited = MergedKeySymbols.apply(keysWithSemi, ";", null, mapOf("up.;" to "：", "down.;" to "&"))!!
+        assertEquals("：", edited.swipeUp!!.value)
+        assertEquals("&", edited.swipeDown!!.value)
     }
 }

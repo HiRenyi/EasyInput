@@ -16,11 +16,26 @@ internal object MergedKeySymbols {
     private val restUp = listOf("\"", "@", "#", "%", "、", "：", "；", "·", "¥", "——", "「", "」", "『", "』", "$", "€")
     private val restDown = listOf("_", "【", "】", "……", "（", "）", "&", "=", "《", "》", "[", "]", "'", "+", "|", "`")
 
-    private fun table(keys: List<String>, digits: List<String>, rest: List<String>) = keys.withIndex().associate { (index, key) ->
-        key to if (index < digits.size) digits[index] else rest.getOrElse(index - digits.size) { "" }
+    const val SEMICOLON_KEY = ";"
+    const val SEMICOLON_UP = ":"
+    const val SEMICOLON_DOWN = "|"
+
+    private fun table(keys: List<String>, digits: List<String>, rest: List<String>, semicolon: String): Map<String, String> {
+        var letterIndex = 0
+        return buildMap(keys.size) {
+            for (key in keys) {
+                if (key == SEMICOLON_KEY) {
+                    put(key, semicolon)
+                } else {
+                    val value = if (letterIndex < digits.size) digits[letterIndex] else rest.getOrElse(letterIndex - digits.size) { "" }
+                    put(key, value)
+                    letterIndex++
+                }
+            }
+        }
     }
-    fun up(keys: List<String>): Map<String, String> = table(keys, digitUp, restUp)
-    fun down(keys: List<String>): Map<String, String> = table(keys, digitDown, restDown)
+    fun up(keys: List<String>): Map<String, String> = table(keys, digitUp, restUp, SEMICOLON_UP)
+    fun down(keys: List<String>): Map<String, String> = table(keys, digitDown, restDown, SEMICOLON_DOWN)
 
     /** 键 id 原样返回；Shift 或分体拆开的单个字母返回它所在的合并键（w → qw）；不是字母键的原样返回。 */
     fun ownerOf(keys: List<String>, key: String): String =
