@@ -6,12 +6,16 @@ import com.kingzcheung.xime.ui.theme.VisualStyles
 import com.kingzcheung.xime.ui.theme.visualMaterial
 
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.animateScrollBy
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.LazyListState
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -28,6 +32,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicText
 import androidx.compose.material.icons.Icons
@@ -136,6 +141,10 @@ data class CandidatePageState(
     val singleCharacterSourceSize: Int = 0,
     /** 连续两个相同声母也要在切换音节时将左栏滚回首项。 */
     val railSyllableStart: Int? = null,
+    /** 14 键 EN 逐字母拼词入口与当前会话（固定在左栏拼音选择同列）。 */
+    val englishSpellAvailable: Boolean = false,
+    val englishSpellSession: MergedEnglishSpellSession? = null,
+    val englishSpellSuggestions: List<String> = emptyList(),
 )
 
 /**
@@ -167,6 +176,10 @@ data class CandidatePageCallbacks(
     /** 在候选区左右划过门槛：收回展开页，回到键盘（用户 11-20，右边不再有收回按钮）。 */
     val onCollapse: (() -> Unit)? = null,
     val onMoreSingleCharacters: (() -> Unit)? = null,
+    val onToggleEnglishSpell: (() -> Unit)? = null,
+    val onEnglishSpellPickLetter: ((Char) -> Unit)? = null,
+    val onEnglishSpellToggleCase: (() -> Unit)? = null,
+    val onEnglishSpellCommit: ((String) -> Unit)? = null,
 )
 
 /** One horizontal gesture clears the filter once and never deletes underlying input. */
@@ -431,8 +444,23 @@ private fun CandidatePageContent(
                             requestMore()
                         }
                     }
-                    val hasStrokeRow = state.onStroke != null
+                    val spellSession = state.englishSpellSession
+                    val hasStrokeRow = state.onStroke != null && spellSession == null
                     Column(Modifier.fillMaxSize()) {
+                    if (spellSession != null) {
+                        ExpandedEnglishSpellCenter(
+                            session = spellSession,
+                            suggestions = state.englishSpellSuggestions,
+                            textColor = state.textColor,
+                            accentColor = if (state.railAccentColor != Color.Unspecified) state.railAccentColor else state.textColor,
+                            keyBg = keyBg,
+                            onCommitWord = { word ->
+                                onHapticFeedback?.invoke()
+                                callbacks.onEnglishSpellCommit?.invoke(word)
+                            },
+                            modifier = Modifier.fillMaxWidth().weight(1f),
+                        )
+                    } else {
                     LazyColumn(
                         modifier = Modifier.fillMaxWidth()
                             .weight(if (hasStrokeRow && (matchKeyboard || compactRail)) 3f else 1f)
@@ -509,7 +537,8 @@ private fun CandidatePageContent(
                             }
                         }
                     }
-                    state.onStroke?.let { onStroke ->
+                    }
+                    if (spellSession == null) state.onStroke?.let { onStroke ->
                         StrokeFilterRow(
                             onStroke = onStroke,
                             keyBg = keyBg,
@@ -1039,6 +1068,9 @@ private fun CandidatePagingButton(
 @Composable
 private fun SizedExpandedLeftRail(state: CandidatePageState, callbacks: CandidatePageCallbacks,
     items: List<String>, keyBg: Color, modifier: Modifier) {
+    val spell = state.englishSpellSession
+    val accent = if (state.railAccentColor != Color.Unspecified) state.railAccentColor else state.textColor
+    val showEnButton = state.englishSpellAvailable && callbacks.onToggleEnglishSpell != null
     Column(modifier) {
         BoxWithConstraints(Modifier.weight(3f).fillMaxWidth().padding(scaledKeyVisualPadding())
             .clip(RoundedCornerShape(LocalKeyCornerRadius.current))
@@ -1053,29 +1085,241 @@ private fun SizedExpandedLeftRail(state: CandidatePageState, callbacks: Candidat
             val rowHeight = if (state.choosingMergedLetter && items.isNotEmpty()) maxHeight / items.size else metrics.rowHeightDp.dp
             // 九键读音（不是 14 键挑字母）和候选字一样大，各自缩到放得下（用户 11-13、11-15）。
             val pinyin = state.railPinyinOptions.isNotEmpty() && !state.choosingMergedLetter
-            LazyColumn(Modifier.fillMaxSize().testTag("expanded-pinyin-options"),
-                state = remember(items, state.railSyllableStart) { LazyListState() }) {
-                // 换音节或切回符号时，旧按压不能在松手时点中新一栏的同一位置。
-                itemsIndexed(items, key = { index, item ->
-                    "${state.railPinyinOptions.isNotEmpty()}:${state.railSyllableStart}:$index:$item"
-                }) { index, item ->
-                    T9CandidateItem(text = item, onClick = {
-                        if (state.railPinyinOptions.isNotEmpty()) callbacks.onRailPinyinSelect?.invoke(index)
-                        else callbacks.onCommitText?.invoke(item)
-                    }, onPress = { callbacks.onKeyPressDown?.invoke(item) }, textColor = state.textColor,
-                        backgroundColor = keyBg, accentColor = state.railAccentColor,
-                        fontSize = if (pinyin) metrics.pinyinFontSizeSp.sp else font,
-                        isSelected = index == state.railSelectedPinyinIndex,
-                        approximate = state.railPinyinNear.getOrNull(index) == true, fitWidth = pinyin,
-                        fitTo = if (pinyin) items else emptyList(),
-                        modifier = Modifier.fillMaxWidth().height(rowHeight))
+            Column(Modifier.fillMaxSize()) {
+                if (spell != null) {
+                    val choices = spell.currentChoices()
+                    Column(
+                        modifier = Modifier.weight(1f).fillMaxWidth().testTag("expanded-en-letter-rail"),
+                        verticalArrangement = Arrangement.Center,
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                    ) {
+                        if (choices != null) {
+                            choices.forEach { ch ->
+                                Box(
+                                    modifier = Modifier
+                                        .weight(1f)
+                                        .fillMaxWidth()
+                                        .padding(horizontal = 4.dp, vertical = 3.dp)
+                                        .clip(RoundedCornerShape(8.dp))
+                                        .background(accent.copy(alpha = 0.22f))
+                                        .border(1.dp, accent.copy(alpha = 0.45f), RoundedCornerShape(8.dp))
+                                        .clickable { callbacks.onEnglishSpellPickLetter?.invoke(ch) }
+                                        .testTag("expanded-en-choice-$ch"),
+                                    contentAlignment = Alignment.Center,
+                                ) {
+                                    Text(
+                                        text = ch.toString(),
+                                        color = state.textColor,
+                                        fontSize = 20.sp,
+                                        fontWeight = FontWeight.Bold,
+                                        maxLines = 1,
+                                    )
+                                }
+                            }
+                        } else if (spell.resolved.isNotEmpty()) {
+                            Box(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .height(44.dp)
+                                    .padding(horizontal = 4.dp)
+                                    .clip(RoundedCornerShape(8.dp))
+                                    .background(accent.copy(alpha = 0.28f))
+                                    .clickable { callbacks.onEnglishSpellCommit?.invoke(spell.resolved) }
+                                    .testTag("expanded-en-rail-done"),
+                                contentAlignment = Alignment.Center,
+                            ) {
+                                Text(
+                                    text = "✓",
+                                    color = state.textColor,
+                                    fontSize = 20.sp,
+                                    fontWeight = FontWeight.Bold,
+                                )
+                            }
+                        }
+                    }
+                } else {
+                    LazyColumn(Modifier.weight(1f).fillMaxWidth().testTag("expanded-pinyin-options"),
+                        state = remember(items, state.railSyllableStart) { LazyListState() }) {
+                        // 换音节或切回符号时，旧按压不能在松手时点中新一栏的同一位置。
+                        itemsIndexed(items, key = { index, item ->
+                            "${state.railPinyinOptions.isNotEmpty()}:${state.railSyllableStart}:$index:$item"
+                        }) { index, item ->
+                            T9CandidateItem(text = item, onClick = {
+                                if (state.railPinyinOptions.isNotEmpty()) callbacks.onRailPinyinSelect?.invoke(index)
+                                else callbacks.onCommitText?.invoke(item)
+                            }, onPress = { callbacks.onKeyPressDown?.invoke(item) }, textColor = state.textColor,
+                                backgroundColor = keyBg, accentColor = state.railAccentColor,
+                                fontSize = if (pinyin) metrics.pinyinFontSizeSp.sp else font,
+                                isSelected = index == state.railSelectedPinyinIndex,
+                                approximate = state.railPinyinNear.getOrNull(index) == true, fitWidth = pinyin,
+                                fitTo = if (pinyin) items else emptyList(),
+                                modifier = Modifier.fillMaxWidth().height(rowHeight))
+                        }
+                    }
+                }
+                if (showEnButton) {
+                    Box(Modifier.fillMaxWidth().height(1.dp).background(state.textColor.copy(alpha = 0.14f)))
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(40.dp)
+                            .background(if (spell != null) accent.copy(alpha = 0.28f) else Color.Transparent)
+                            .clickable { callbacks.onToggleEnglishSpell?.invoke() }
+                            .testTag("expanded-en-toggle"),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Text(
+                            text = "EN",
+                            color = if (spell != null) accent else state.textColor,
+                            fontSize = 14.sp,
+                            fontWeight = FontWeight.Bold,
+                            maxLines = 1,
+                        )
+                    }
                 }
             }
         }
-        if (callbacks.onToggleSingleCharFilter == null) Spacer(Modifier.weight(1f)) else KeyButton(
+        if (spell != null && callbacks.onEnglishSpellToggleCase != null) {
+            KeyButton(
+                text = if (spell.uppercase) "AA" else "Aa",
+                onClick = callbacks.onEnglishSpellToggleCase,
+                backgroundColor = if (spell.uppercase) accent.copy(alpha = 0.30f) else (LocalFunctionKeyColors.current?.background ?: keyBg),
+                textColor = LocalFunctionKeyColors.current?.foreground ?: state.textColor,
+                modifier = Modifier.weight(1f).fillMaxWidth().testTag("expanded-en-case-key"),
+                shadowEnabled = false,
+            )
+        } else if (callbacks.onToggleSingleCharFilter == null) Spacer(Modifier.weight(1f)) else KeyButton(
             text = if (state.singleCharFilter) "候选" else "单字", onClick = callbacks.onToggleSingleCharFilter,
             backgroundColor = LocalFunctionKeyColors.current?.background ?: keyBg,
             textColor = LocalFunctionKeyColors.current?.foreground ?: state.textColor,
             modifier = Modifier.weight(1f).fillMaxWidth().testTag("expanded-filter-key"), shadowEnabled = false)
+    }
+}
+
+@Composable
+private fun ExpandedEnglishSpellCenter(
+    session: MergedEnglishSpellSession,
+    suggestions: List<String>,
+    textColor: Color,
+    accentColor: Color,
+    keyBg: Color,
+    onCommitWord: (String) -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val commitOptions = session.commitCandidates()
+    val scroll = rememberScrollState()
+    Column(
+        modifier = modifier
+            .verticalScroll(scroll)
+            .padding(horizontal = 8.dp, vertical = 8.dp)
+            .testTag("expanded-en-center"),
+        verticalArrangement = Arrangement.spacedBy(10.dp),
+    ) {
+        // 顶部：当前拼选进度 + 随时可点的上屏按钮
+        val header = buildString {
+            append(session.resolved)
+            if (!session.isComplete) {
+                append("_")
+                val after = (session.remainingCount - 1).coerceAtLeast(0)
+                if (after > 0) append("  (剩 ${session.remainingCount} 键)")
+            }
+        }
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            Text(
+                text = header.ifEmpty { "EN 拼选" },
+                color = textColor,
+                fontSize = 18.sp,
+                fontWeight = FontWeight.Bold,
+                maxLines = 1,
+            )
+            if (!session.isComplete && session.resolved.length >= 2) {
+                Box(
+                    modifier = Modifier
+                        .clip(RoundedCornerShape(10.dp))
+                        .background(accentColor.copy(alpha = 0.22f))
+                        .border(1.dp, accentColor.copy(alpha = 0.45f), RoundedCornerShape(10.dp))
+                        .clickable { onCommitWord(session.resolved) }
+                        .padding(horizontal = 10.dp, vertical = 5.dp),
+                ) {
+                    Text(
+                        text = "${session.resolved} ✓",
+                        color = textColor,
+                        fontSize = 14.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        maxLines = 1,
+                    )
+                }
+            }
+        }
+
+        if (commitOptions.isNotEmpty()) {
+            FlexRow(Modifier.fillMaxWidth(), horizontalSpacing = 8.dp, verticalSpacing = 8.dp) {
+                commitOptions.forEachIndexed { idx, word ->
+                    val primary = idx == 0
+                    Box(
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(10.dp))
+                            .background(if (primary) accentColor.copy(alpha = 0.28f) else keyBg)
+                            .then(
+                                if (primary) Modifier.border(
+                                    1.dp,
+                                    accentColor.copy(alpha = 0.55f),
+                                    RoundedCornerShape(10.dp),
+                                ) else Modifier
+                            )
+                            .clickable { onCommitWord(word) }
+                            .padding(horizontal = 14.dp, vertical = 8.dp)
+                            .testTag(if (primary) "expanded-en-commit-primary" else "expanded-en-commit-$idx"),
+                    ) {
+                        Text(
+                            text = if (primary) "$word ✓" else word,
+                            color = textColor,
+                            fontSize = 17.sp,
+                            fontWeight = if (primary) FontWeight.Bold else FontWeight.Medium,
+                            maxLines = 1,
+                        )
+                    }
+                }
+            }
+        }
+
+        if (suggestions.isNotEmpty()) {
+            Text(
+                text = "词库建议（点击直接上屏）",
+                color = textColor.copy(alpha = 0.6f),
+                fontSize = 12.sp,
+                maxLines = 1,
+            )
+            FlexRow(Modifier.fillMaxWidth(), horizontalSpacing = 8.dp, verticalSpacing = 8.dp) {
+                suggestions.forEach { word ->
+                    Box(
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(10.dp))
+                            .background(keyBg)
+                            .clickable { onCommitWord(word) }
+                            .padding(horizontal = 12.dp, vertical = 7.dp),
+                    ) {
+                        Text(
+                            text = word,
+                            color = textColor,
+                            fontSize = 16.sp,
+                            fontWeight = FontWeight.Normal,
+                            maxLines = 1,
+                        )
+                    }
+                }
+            }
+        }
+
+        Text(
+            text = if (session.isComplete) "点击词条或按回车上屏，并自动记住到个人英文词库"
+            else "点左侧字母逐位拼选，或直接点上方词库建议上屏",
+            color = textColor.copy(alpha = 0.55f),
+            fontSize = 12.sp,
+        )
     }
 }

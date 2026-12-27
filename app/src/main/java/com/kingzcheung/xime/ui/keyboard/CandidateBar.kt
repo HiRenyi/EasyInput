@@ -773,6 +773,17 @@ fun CandidateBar(
                 // 同上：点在「<」和第一个候选之间算点候选，不算取消输入（#274）；后面是候选行时放进拉动区。
                 if (pullLeadingGap == 0.dp) Spacer(Modifier.width(4.dp).fillMaxHeight().candidateGapTaps())
             }
+            if (englishSpellShown && onOpenEnglishSpell != null && state !is CandidateBarState.Idle) {
+                MergedEnglishBarChip(
+                    onClick = onOpenEnglishSpell,
+                    textColor = protectedVisuals.textColor,
+                    restingFill = edgeButtonFill,
+                    pressedFill = edgePressedFill,
+                    slotWidth = edgeSlot,
+                    cornerRadius = edgeCorner,
+                )
+                Spacer(Modifier.width(4.dp).fillMaxHeight().candidateGapTaps())
+            }
             if (showLeftIcon) {
                 when (state) {
                     is CandidateBarState.Idle -> {
@@ -1058,16 +1069,6 @@ fun CandidateBar(
             // 「经典」开了左右滑也照旧放 ▾/▴，滑只是多一种展开办法（11-23）。别的宿主（没有「<」时）右边放「清空」，这时不再放收起。
             val rightClearShown = !candidatePageExpanded && displayAssociation.isNotEmpty() &&
                 callbacks.onClearAssociation != null && callbacks.onCancelInput == null
-            if (englishSpellShown && onOpenEnglishSpell != null && state !is CandidateBarState.Idle) {
-                MergedEnglishBarChip(
-                    onClick = onOpenEnglishSpell,
-                    textColor = protectedVisuals.textColor,
-                    restingFill = edgeButtonFill,
-                    pressedFill = edgePressedFill,
-                    slotWidth = edgeSlot,
-                    cornerRadius = edgeCorner,
-                )
-            }
             if (auxCodeShown && onAuxCode != null && state !is CandidateBarState.Idle) {
                 AuxCodeBarChip(
                     opened = auxCodeOpen,

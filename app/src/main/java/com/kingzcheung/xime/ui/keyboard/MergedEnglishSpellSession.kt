@@ -1,5 +1,6 @@
 package com.kingzcheung.xime.ui.keyboard
 
+import android.content.Context
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -7,13 +8,11 @@ import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -31,16 +30,19 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.kingzcheung.xime.settings.EnglishWordMemory
+import com.kingzcheung.xime.settings.SchemaManager
+import java.io.File
 
 /**
  * 14 键逐字母拼选英文单词会话（EN 模式）：
- * - 用户在 14 键双拼/全拼下打完一串按键（如 `TmUZ`），若词库里没有该词（如 Linux 命令 `tmux`/`rsync`/`systemctl`），
- *   点候选栏的「EN」进入逐字母拼选；
- * - 遇到合并键（如 `TY`）展示 `[ t ] [ y ]` 两个按钮，单字母键（`l`、`m` 或侧滑精确字母）自动填入并跳过；
- * - 也可以在 EN 模式下继续点 14 键追加字母或退格修改；
- * - 拼完后点击候选词（或按空格/回车）直接上屏，并永久写入 `cyime_en_memory.txt`，下次打 14 键自动弹出与联想补全。
+ * - 用户在 14 键双拼/全拼下打完一串按键（如 `EEBTU` 拼 `renyi`，或 `TmUZ` 拼 `tmux`），
+ *   可点展开页左栏（拼音选择同列）或候选栏左侧的「EN」进入逐字母拼选；
+ * - 遇到合并键（如 `ER`）展示两个字母选项，单字母键（`l`、`m` 或侧滑精确字母）自动填入并跳过；
+ * - 拼选过程中同步结合「已选字母 + 剩余 14 键按键」从个人词库与内置标准英语词库给出候选建议，
+ *   已有词可直接一键上屏，新词拼完后点击候选词（或按空格/回车）即刻上屏并永久写入 `cyime_en_memory.txt`。
  */
-internal data class MergedEnglishSpellSession(
+data class MergedEnglishSpellSession(
     val tokens: List<String>,
     val resolved: String = "",
     val cursor: Int = 0,
@@ -73,17 +75,8 @@ internal data class MergedEnglishSpellSession(
         return updated.autoAdvanceSingles()
     }
 
-    /**
-     * 退格：
-     * - 若当前正停在某个未选定的合并键（cursor < tokens.size 且未到末尾）：
-     *   若已解析部分不为空，先撤销上一个已选字母（若是单字母则直接删除该 token，若是合并键则退回重选）；
-     *   若尚未选任何字母（resolved 为空），则删掉当前未选定的 token。
-     * - 若已全部解析完（isComplete）：撤销最后一个字母（单字母删掉，合并键退回重选）。
-     * - 当 tokens 为空时返回 null（退出 EN 模式）。
-     */
     fun backspace(): MergedEnglishSpellSession? {
         if (tokens.isEmpty()) return null
-        // 停在末尾刚追加的未选定合并键上（如拼完 tmux 后误触了 QW）：直接删掉这个未选定 token
         if (!isComplete && cursor == tokens.lastIndex && resolved.length == cursor && tokens.size > 1) {
             val trimmed = tokens.dropLast(1)
             return copy(tokens = trimmed, cursor = trimmed.size.coerceAtMost(resolved.length))
@@ -100,7 +93,6 @@ internal data class MergedEnglishSpellSession(
                 else copy(tokens = nextTokens, resolved = newResolved, cursor = prevIdx, uppercase = false)
             }
         }
-        // resolved 为空且还有未选定 token：删掉当前 token
         val nextTokens = tokens.toMutableList().apply { removeAt(cursor.coerceIn(0, lastIndex)) }
         if (nextTokens.isEmpty()) return null
         return copy(tokens = nextTokens, cursor = cursor.coerceAtMost(nextTokens.size), uppercase = false)
@@ -116,6 +108,19 @@ internal data class MergedEnglishSpellSession(
             if (resolved.length >= 2) out.add(resolved.uppercase())
         }
         return out.toList()
+    }
+
+    fun matchesRemainingTokens(lowerWord: String): Boolean {
+        val prefix = resolved.lowercase()
+        if (!lowerWord.startsWith(prefix)) return false
+        val remaining = tokens.size - cursor
+        if (lowerWord.length < prefix.length + remaining) return false
+        for (i in 0 until remaining) {
+            val tok = tokens[cursor + i]
+            val ch = lowerWord[prefix.length + i]
+            if (!tokenMatchesChar(tok, ch)) return false
+        }
+        return true
     }
 
     private fun autoAdvanceSingles(): MergedEnglishSpellSession {
@@ -134,7 +139,7 @@ internal data class MergedEnglishSpellSession(
     }
 
     companion object {
-        private val GROUP_CHOICES: Map<String, List<Char>> = mapOf(
+        internal val GROUP_CHOICES: Map<String, List<Char>> = mapOf(
             "qw" to listOf('q', 'w'),
             "er" to listOf('e', 'r'),
             "ty" to listOf('t', 'y'),
@@ -164,6 +169,11 @@ internal data class MergedEnglishSpellSession(
             'B' to "bn",
         )
 
+        fun tokenMatchesChar(tok: String, lowerChar: Char): Boolean {
+            val group = GROUP_CHOICES[tok]
+            return if (group != null) lowerChar in group else tok.lowercase() == lowerChar.toString()
+        }
+
         fun fromRawInput(rawInput: String): MergedEnglishSpellSession {
             val tokens = ArrayList<String>(rawInput.length)
             for (ch in rawInput) {
@@ -192,9 +202,157 @@ internal data class MergedEnglishSpellSession(
     }
 }
 
+/**
+ * 14 键 EN 拼选实时词条建议索引：
+ * 合并用户自学习英文词（`cyime_en_memory.txt`，热重载）+ 常用技术词 + 内置标准英语词表（`cyime_english.dict.yaml`），
+ * 根据当前「已选定前缀 + 尚未逐一拆分的剩余 14 键」即时筛选建议词，命中即可一键上屏不必逐位点完。
+ */
+internal object MergedEnglishSuggestionIndex {
+    data class WordEntry(val text: String, val lower: String, val weight: Int)
+
+    private val BUILTIN_TERMS = listOf(
+        "WireGuard", "OpenSSH", "Tailscale", "GitHub", "Docker", "Linux",
+        "HTTPS", "HTTP", "SSH", "key", "VPN", "DNS", "TCP", "UDP", "API", "git",
+    )
+
+    @Volatile private var baseLoaded = false
+    @Volatile private var baseWords: List<WordEntry> = emptyList()
+    @Volatile private var userPath: String = ""
+    @Volatile private var userMtime: Long = -1L
+    @Volatile private var userSize: Long = -1L
+    @Volatile private var userWords: List<WordEntry> = emptyList()
+
+    fun ensureLoaded(context: Context) {
+        val rimeDir = runCatching { SchemaManager.getRimeDir(context) }.getOrNull()
+        if (!baseLoaded) {
+            synchronized(this) {
+                if (!baseLoaded) {
+                    val map = LinkedHashMap<String, WordEntry>(12000)
+                    BUILTIN_TERMS.forEach { term ->
+                        val lower = term.lowercase()
+                        map[lower] = WordEntry(term, lower, 100000)
+                    }
+                    val stream = rimeDir?.let { File(it, "cyime_english.dict.yaml").takeIf(File::isFile)?.inputStream() }
+                        ?: runCatching { context.assets.open("rime_ice/cyime_english.dict.yaml") }.getOrNull()
+                    if (stream != null) {
+                        runCatching {
+                            stream.bufferedReader().useLines { lines ->
+                                var body = false
+                                for (raw in lines) {
+                                    val line = raw.trimEnd('\r')
+                                    if (!body) {
+                                        if (line == "...") body = true
+                                        continue
+                                    }
+                                    if (line.isEmpty() || line.startsWith("#")) continue
+                                    val tab = line.indexOf('\t')
+                                    if (tab <= 0) continue
+                                    val tab2 = line.indexOf('\t', tab + 1)
+                                    val text = line.substring(0, tab)
+                                    val code = if (tab2 > 0) line.substring(tab + 1, tab2) else line.substring(tab + 1)
+                                    val lower = text.lowercase()
+                                    if (text.length < 2 || text.length > 24 || lower != code) continue
+                                    if (!text.all { it in 'a'..'z' || it in 'A'..'Z' }) continue
+                                    val weight = if (tab2 > 0) line.substring(tab2 + 1).trim().toIntOrNull() ?: 1 else 1
+                                    val prev = map[lower]
+                                    if (prev == null || weight > prev.weight) {
+                                        map[lower] = WordEntry(text, lower, weight)
+                                    }
+                                }
+                            }
+                        }
+                    }
+                    baseWords = map.values.sortedByDescending { it.weight }
+                    baseLoaded = true
+                }
+            }
+        }
+        if (rimeDir != null) refreshUserWords(rimeDir)
+    }
+
+    internal fun refreshUserWords(rimeDir: File) {
+        val file = File(rimeDir, EnglishWordMemory.FILE_NAME)
+        val path = file.absolutePath
+        if (!file.isFile) {
+            if (userWords.isNotEmpty() || userPath != path) {
+                userPath = path
+                userMtime = -1L
+                userSize = -1L
+                userWords = emptyList()
+            }
+            return
+        }
+        val mtime = file.lastModified()
+        val size = file.length()
+        if (userPath == path && userMtime == mtime && userSize == size) return
+        val loaded = runCatching {
+            val seen = HashSet<String>()
+            val out = ArrayList<WordEntry>()
+            val lines = file.readLines()
+            for (i in lines.lastIndex downTo 0) {
+                val text = lines[i].trim()
+                if (text.length < 2 || text.length > 40) continue
+                val lower = text.lowercase()
+                if (seen.add(lower)) {
+                    out.add(WordEntry(text, lower, 200000 + i))
+                }
+            }
+            out
+        }.getOrDefault(emptyList())
+        userPath = path
+        userMtime = mtime
+        userSize = size
+        userWords = loaded
+    }
+
+    fun suggest(session: MergedEnglishSpellSession, limit: Int = 14): List<String> =
+        suggestFrom(session, userWords, baseWords, limit)
+
+    internal fun suggestFrom(
+        session: MergedEnglishSpellSession,
+        userEntries: List<WordEntry>,
+        dictEntries: List<WordEntry>,
+        limit: Int = 14,
+    ): List<String> {
+        if (session.tokens.isEmpty() && session.resolved.isEmpty()) return emptyList()
+        val targetLen = session.tokens.size
+        val resolvedLower = session.resolved.lowercase()
+        val seen = LinkedHashSet<String>()
+        val exact = ArrayList<Pair<String, Int>>()
+        val comp = ArrayList<Pair<String, Int>>()
+
+        fun consider(entry: WordEntry, baseBoost: Int) {
+            if (!session.matchesRemainingTokens(entry.lower)) return
+            val isExact = entry.lower.length == targetLen
+            val score = baseBoost + entry.weight - if (!isExact) (entry.lower.length - targetLen) * 150 else 0
+            if (isExact) exact.add(entry.text to score) else comp.add(entry.text to score)
+        }
+
+        userEntries.forEach { consider(it, 500000) }
+        dictEntries.forEach { consider(it, 0) }
+
+        exact.sortByDescending { it.second }
+        comp.sortByDescending { it.second }
+
+        val out = ArrayList<String>(limit)
+        fun push(list: List<Pair<String, Int>>) {
+            for ((word, _) in list) {
+                if (out.size >= limit) break
+                val lower = word.lowercase()
+                if (lower == resolvedLower && session.isComplete) continue
+                if (seen.add(lower)) out.add(word)
+            }
+        }
+        push(exact)
+        push(comp)
+        return out
+    }
+}
+
 @Composable
 internal fun MergedEnglishSpellBar(
     session: MergedEnglishSpellSession,
+    suggestions: List<String>,
     visuals: CandidateBarVisuals,
     onPickLetter: (Char) -> Unit,
     onToggleUppercase: () -> Unit,
@@ -215,7 +373,6 @@ internal fun MergedEnglishSpellBar(
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(6.dp),
     ) {
-        // 左侧退出按钮
         Box(
             modifier = Modifier
                 .size(34.dp)
@@ -233,7 +390,6 @@ internal fun MergedEnglishSpellBar(
             )
         }
 
-        // 中间区域：未选完时展示「已拼前缀 + 两个大字母按钮」，选完时展示「词 ✓ / 首大写 / 全大写」
         Row(
             modifier = Modifier
                 .weight(1f)
@@ -261,13 +417,13 @@ internal fun MergedEnglishSpellBar(
                 choices.forEach { ch ->
                     Box(
                         modifier = Modifier
-                            .widthIn(min = 48.dp)
+                            .widthIn(min = 44.dp)
                             .height(34.dp)
                             .clip(RoundedCornerShape(10.dp))
                             .background(accentBg)
                             .border(1.dp, visuals.accentColor.copy(alpha = 0.45f), RoundedCornerShape(10.dp))
                             .clickable { onPickLetter(ch) }
-                            .padding(horizontal = 14.dp)
+                            .padding(horizontal = 12.dp)
                             .testTag("en-spell-choice-$ch"),
                         contentAlignment = Alignment.Center,
                     ) {
@@ -295,6 +451,24 @@ internal fun MergedEnglishSpellBar(
                             text = "${session.resolved} ✓",
                             color = visuals.textColor,
                             fontSize = 13.sp,
+                            maxLines = 1,
+                        )
+                    }
+                }
+                suggestions.take(4).forEach { word ->
+                    Box(
+                        modifier = Modifier
+                            .height(32.dp)
+                            .clip(RoundedCornerShape(10.dp))
+                            .background(pillBg)
+                            .clickable { onCommitWord(word) }
+                            .padding(horizontal = 10.dp),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Text(
+                            text = word,
+                            color = visuals.textColor,
+                            fontSize = 14.sp,
                             maxLines = 1,
                         )
                     }
@@ -328,6 +502,24 @@ internal fun MergedEnglishSpellBar(
                         )
                     }
                 }
+                suggestions.take(4).forEach { word ->
+                    Box(
+                        modifier = Modifier
+                            .height(32.dp)
+                            .clip(RoundedCornerShape(10.dp))
+                            .background(pillBg)
+                            .clickable { onCommitWord(word) }
+                            .padding(horizontal = 10.dp),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Text(
+                            text = word,
+                            color = visuals.textColor,
+                            fontSize = 14.sp,
+                            maxLines = 1,
+                        )
+                    }
+                }
             } else {
                 Text(
                     text = "EN · 点击下方 14 键拼词",
@@ -339,7 +531,6 @@ internal fun MergedEnglishSpellBar(
             }
         }
 
-        // 右侧 Aa 大小写切换
         Box(
             modifier = Modifier
                 .height(34.dp)

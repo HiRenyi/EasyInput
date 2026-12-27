@@ -115,4 +115,38 @@ class Renyi14KeyAndDefaultsTest {
             dir.deleteRecursively()
         }
     }
+
+    @Test fun englishSuggestionIndexMatchesResolvedPrefixAndRemaining14Keys() {
+        val user = listOf(
+            MergedEnglishSuggestionIndex.WordEntry("renyi", "renyi", 200001),
+            MergedEnglishSuggestionIndex.WordEntry("rsync", "rsync", 200002),
+            MergedEnglishSuggestionIndex.WordEntry("tmux", "tmux", 200003),
+        )
+        val dict = listOf(
+            MergedEnglishSuggestionIndex.WordEntry("WireGuard", "wireguard", 100000),
+            MergedEnglishSuggestionIndex.WordEntry("tennis", "tennis", 7065),
+            MergedEnglishSuggestionIndex.WordEntry("render", "render", 5000),
+            MergedEnglishSuggestionIndex.WordEntry("rental", "rental", 4800),
+            MergedEnglishSuggestionIndex.WordEntry("rebuilt", "rebuilt", 4200),
+        )
+
+        // EEBTU (renyi): even at step 0 before picking letters, learned "renyi" surfaces first!
+        val eebtu = MergedEnglishSpellSession.fromRawInput("EEBTU")
+        assertEquals(listOf("renyi"), MergedEnglishSuggestionIndex.suggestFrom(eebtu, user, dict))
+
+        // After picking 'r', 'e', 'n', 'y', 'i' -> complete "renyi"
+        val done = eebtu.pickLetter('r').pickLetter('e').pickLetter('n').pickLetter('y').pickLetter('i')
+        assertTrue(done.isComplete)
+        assertEquals("renyi", done.resolved)
+        assertEquals(listOf("renyi", "Renyi", "RENYI"), done.commitCandidates())
+
+        // QUEEG (wireg): step 0 suggests WireGuard; picking 'w' still suggests WireGuard
+        val queeg = MergedEnglishSpellSession.fromRawInput("QUEEG")
+        assertEquals(listOf("WireGuard"), MergedEnglishSuggestionIndex.suggestFrom(queeg, user, dict))
+        assertEquals(listOf("WireGuard"), MergedEnglishSuggestionIndex.suggestFrom(queeg.pickLetter('w'), user, dict))
+
+        // TEBBU (tenni): picking 't' still suggests tennis
+        val tebbu = MergedEnglishSpellSession.fromRawInput("TEBBU").pickLetter('t')
+        assertEquals(listOf("tennis"), MergedEnglishSuggestionIndex.suggestFrom(tebbu, user, dict))
+    }
 }
