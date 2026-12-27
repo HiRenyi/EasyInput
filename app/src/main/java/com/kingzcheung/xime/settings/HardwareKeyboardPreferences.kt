@@ -168,7 +168,7 @@ object HardwareKeyboardPreferences {
             toolbarHandwriting = toolbarButtonOn(p, com.kingzcheung.xime.ui.keyboard.HardwareToolbarButton.HANDWRITING),
             toolbarPunctuation = p.getBoolean(PREFIX + "toolbar_punctuation", true),
             toolbarSettings = toolbarButtonOn(p, com.kingzcheung.xime.ui.keyboard.HardwareToolbarButton.SETTINGS),
-            toolbarSymbols = if (titanRow && storedKeys == oldTitanKeys) titanKeys else storedKeys,
+            toolbarSymbols = if (titanRow && storedKeys in oldTitanKeyPresets) titanKeys else storedKeys,
             toolbarSymbolsCollapsed = p.getBoolean(PREFIX + "toolbar_symbols_collapsed", false),
             toolbarExpanded = p.getBoolean(PREFIX + "toolbar_expanded", false),
             arrowKeys = HardwareArrowKeys.fromKey(p.getString(PREFIX + ARROW_KEYS, null)),
@@ -260,8 +260,11 @@ object HardwareKeyboardPreferences {
     private const val ARROW_KEYS = "arrow_keys"
     private const val TOOLBAR_SYMBOLS = "toolbar_symbols"
     private const val TOOLBAR_EXPANDED = "hardware_toolbar_expanded"
-    private val oldTitanKeys = "1234567890-/".map { it.toString() }
-    val titanKeys = "1234567890.／".map { it.toString() }
+    private val oldTitanKeyPresets: Set<List<String>> = setOf(
+        "1234567890-/".map { it.toString() },
+        "1234567890.／".map { it.toString() },
+    )
+    val titanKeys = "1234567890./".map { it.toString() }
     const val MAX_TOOLBAR_SYMBOLS = 12
     const val MAX_TOOLBAR_SYMBOL_LENGTH = 8
     val PRESET_TOOLBAR_SYMBOLS: List<String> = listOf(

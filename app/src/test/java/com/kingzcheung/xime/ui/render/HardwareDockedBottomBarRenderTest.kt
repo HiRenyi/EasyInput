@@ -393,14 +393,14 @@ class HardwareDockedBottomBarRenderTest {
         // Same single-row height: editor never jumps, no multi-line expand button.
         assertEquals(idleBottom, rule.onNodeWithTag("test-editor").fetchSemanticsNode().boundsInRoot.bottom, 1f)
         rule.onNodeWithTag("hardware-candidate-expand").assertDoesNotExist()
-        rule.onNodeWithText("1 ，", substring = true).assertIsDisplayed()
-        // Page down to page 2 and select 3rd item ("「") via bottom number row key "3".
+        rule.onNodeWithText("1 #", substring = true).assertIsDisplayed()
+        // Page down to page 2 and select 3rd item ("\\") via bottom number row key "3".
         rule.onNodeWithTag("hardware-candidate-next").performClick()
         rule.waitForIdle()
         assertEquals(idleBottom, rule.onNodeWithTag("test-editor").fetchSemanticsNode().boundsInRoot.bottom, 1f)
-        rule.onNodeWithText("1 （", substring = true).assertIsDisplayed()
+        rule.onNodeWithText("1 _", substring = true).assertIsDisplayed()
         rule.onNodeWithTag("hardware-toolbar-symbol:3").performClick()
-        rule.runOnIdle { assertEquals(listOf("「"), committed); assertFalse(picker.active) }
+        rule.runOnIdle { assertEquals(listOf("\\"), committed); assertFalse(picker.active) }
         assertEquals(idleBottom, rule.onNodeWithTag("test-editor").fetchSemanticsNode().boundsInRoot.bottom, 1f)
     }
 

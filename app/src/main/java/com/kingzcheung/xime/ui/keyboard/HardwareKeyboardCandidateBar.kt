@@ -146,6 +146,9 @@ internal fun HardwareKeyboardCandidateBar(
     onTitanOpenSymbols: (() -> Unit)? = null,
     /** Titan 单行符号候选模式：始终单行、禁用多行展开、保留 1–9 编号与翻页箭头。 */
     titanSymbolMode: Boolean = false,
+    /** Titan 符号栏当前模式标签（「混」/「英」/「中」），点击与轻按 Shift 均可循环切换。 */
+    titanSymbolModeLabel: String? = null,
+    onTitanCycleSymbolMode: (() -> Unit)? = null,
     /** 触屏长按或鼠标右键点击某个候选：弹出固定/拆词/忘记菜单。 */
     onCandidateLongPress: ((Int) -> Unit)? = null,
     /** 候选窗内联忘记/即时组句反馈文案（3 秒自动收起）。 */
@@ -529,6 +532,23 @@ internal fun HardwareKeyboardCandidateBar(
                                     }
                                 }
                             } else if (auxCodeLabel.isNotEmpty() || candidates.isNotEmpty()) {
+                                if (titanSymbolMode && !titanSymbolModeLabel.isNullOrEmpty() && onTitanCycleSymbolMode != null) {
+                                    Box(Modifier.padding(end = 6.dp)
+                                        .clip(RoundedCornerShape(6.dp))
+                                        .background(visuals.accentColor.copy(alpha = 0.16f))
+                                        .clickable(onClick = onTitanCycleSymbolMode)
+                                        .padding(horizontal = 8.dp, vertical = 5.dp)
+                                        .testTag("titan-symbol-mode-badge"),
+                                        contentAlignment = Alignment.Center) {
+                                        Text(
+                                            titanSymbolModeLabel,
+                                            color = visuals.accentColor,
+                                            fontSize = 13.sp,
+                                            fontWeight = androidx.compose.ui.text.font.FontWeight.SemiBold,
+                                            maxLines = 1,
+                                        )
+                                    }
+                                }
                                 val strokeChip = auxCodeLabel.removePrefix("逐字").trim()
                                 if (strokeChip.isNotEmpty()) {
                                     Box(Modifier.widthIn(min = 24.dp, max = 96.dp)

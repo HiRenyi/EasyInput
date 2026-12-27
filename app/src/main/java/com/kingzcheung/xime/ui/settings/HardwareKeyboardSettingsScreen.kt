@@ -103,7 +103,7 @@ fun HardwareKeyboardSettingsContent(onBack: () -> Unit) {
                 lockMessage = screenKeyboardNote) {
                 save("show_toolbar", it)
             }
-            HardwareOption("Titan 数字符号行", "底部显示 1 2 3 4 5 6 7 8 9 0 . ／，可自定义符号。输入框会随底栏上移，候选默认固定在底栏上方。",
+            HardwareOption("Titan 数字符号行", "底部显示 1 2 3 4 5 6 7 8 9 0 . /，可自定义符号。输入框会随底栏上移，候选默认固定在底栏上方。",
                 options.titanRow, lockMessage = hiddenNote) { save("titan_row", it) }
             if (options.titanRow) HardwareOption("逐字首笔筛选", "中文组词时，点按或在数字行上划出每个字的首笔。划完一轮再补第二笔，退格撤销。",
                 options.titanStrokes, lockMessage = hiddenNote) { save("titan_strokes", it) }

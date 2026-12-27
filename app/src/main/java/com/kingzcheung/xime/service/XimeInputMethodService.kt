@@ -3684,6 +3684,10 @@ class XimeInputMethodService : InputMethodService(), LifecycleOwner, SavedStateR
                                     onTitanSwitchLanguage = { switchHardwareLanguage() },
                                     onTitanOpenSymbols = { handleHardwareTool(HardwareToolShortcut.SYMBOL) },
                                     titanSymbolMode = symbolPicker != null,
+                                    titanSymbolModeLabel = symbolPicker?.mode?.badge,
+                                    onTitanCycleSymbolMode = if (symbolPicker != null) ({
+                                        titanSymbolPicker = titanSymbolPicker.cycleMode(TitanSymbolUsageStore.load(this@XimeInputMethodService))
+                                    }) else null,
                                     fullWidthBottomBar = fullBottomCandidateStrip,
                                     forgetNotice = if (symbolPicker != null) null else state.forgetUndoMessage,
                                     onUndoForget = if (symbolPicker != null) null else callbacks.onUndoForget.takeIf { CandidateForgetUndo.canUndo.value },
@@ -5012,7 +5016,10 @@ class XimeInputMethodService : InputMethodService(), LifecycleOwner, SavedStateR
                 val state = uiState.value
                 if (state.isCompact && state.hardwareOptions.titanRow && state.hardwareOptions.showToolbar &&
                     state.hardwareOptions.candidateMode == com.kingzcheung.xime.settings.HardwareCandidateMode.FIXED_BOTTOM) {
-                    titanSymbolPicker = titanSymbolPicker.toggle(ascii = state.titanEnglish || state.isAsciiMode)
+                    titanSymbolPicker = titanSymbolPicker.toggle(
+                        ascii = state.titanEnglish || state.isAsciiMode,
+                        usageCounts = TitanSymbolUsageStore.load(this),
+                    )
                     return
                 }
                 // 再按一次 SYM 收起；打开前是浮条就回到浮条。
@@ -5073,6 +5080,7 @@ class XimeInputMethodService : InputMethodService(), LifecycleOwner, SavedStateR
     }
     private fun commitTitanPickedSymbol(symbol: String?) {
         if (symbol != null && inputReadiness.ticket() != null) {
+            TitanSymbolUsageStore.record(this, symbol)
             textCommit.commitLiteralText(symbol, preserveWidth = true, hardware = true)
         }
     }
@@ -5624,6 +5632,10 @@ class XimeInputMethodService : InputMethodService(), LifecycleOwner, SavedStateR
         if (candidateConsumed) keyRouter.releaseHardwareCandidateKey(keyCode)
         if (hasHardwareKeyboard && event != null) {
             val shortcut = hardwareLanguageShortcuts.up(keyCode, event.eventTime, event.isCanceled, uiState.value.hardwareOptions)
+            if (titanSymbolPicker.active && shortcut.switchMode != null) {
+                titanSymbolPicker = titanSymbolPicker.cycleMode(TitanSymbolUsageStore.load(this))
+                return true
+            }
             shortcut.switchMode?.let { switchHardwareLanguage(it) }
             shortcut.tool?.let { handleHardwareTool(it) }
             if (shortcut.consume || clipboardConsumed || candidateConsumed || typingConsumed) return true
