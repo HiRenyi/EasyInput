@@ -814,8 +814,20 @@ fun KeyboardView(
         }
         var englishSuggestionRevision by remember { mutableIntStateOf(0) }
         val englishSpellContext = LocalContext.current
-        val englishSpellAvailableNow = !state.isAsciiMode &&
-            state.inputProfile.layout == com.kingzcheung.xime.settings.InputLayout.MERGED14 &&
+        val englishConfigVersion by KeysConfigHelper.configVersion.collectAsStateWithLifecycle()
+        val activeMergedGroups = remember(englishConfigVersion, state.currentSchemaId, state.isAsciiMode) {
+            if (state.isAsciiMode) emptyList()
+            else KeysConfigHelper.getKeyRows(state.currentSchemaId, false)
+                .flatten()
+                .filter { it.length > 1 && it.all { ch -> ch in 'a'..'z' || ch in 'A'..'Z' } }
+                .map { it.lowercase() }
+        }
+        val mergedEnglishLayout = !state.isAsciiMode && (
+            state.inputProfile.layout.kind == com.kingzcheung.xime.settings.LayoutKind.MERGED ||
+                activeMergedGroups.isNotEmpty()
+        )
+        val lowercaseMergedEncoding = state.inputProfile.layout != com.kingzcheung.xime.settings.InputLayout.MERGED14
+        val englishSpellAvailableNow = mergedEnglishLayout &&
             candidateState.value.isComposing &&
             candidateState.value.inputText.isNotEmpty() &&
             sentenceEdit == null
@@ -829,6 +841,13 @@ fun KeyboardView(
         }
         val englishSpellSuggestions = remember(englishSpellSession, englishSuggestionRevision) {
             englishSpellSession?.let { MergedEnglishSuggestionIndex.suggest(it) }.orEmpty()
+        }
+        fun openEnglishSpellSession(rawInput: String) {
+            englishSpellSession = MergedEnglishSpellSession.fromRawInput(
+                rawInput = rawInput,
+                activeGroups = activeMergedGroups,
+                lowercaseMerged = lowercaseMergedEncoding,
+            )
         }
         fun commitEnglishSpellWord(word: String) {
             onHapticFeedback?.invoke()
@@ -2150,8 +2169,7 @@ fun KeyboardView(
                     callbacks.onKeyPress(com.kingzcheung.xime.service.AuxCodeController.KEY, false)
                 },
                 englishSpellShown = englishSpellSession == null &&
-                    !state.isAsciiMode &&
-                    state.inputProfile.layout == com.kingzcheung.xime.settings.InputLayout.MERGED14 &&
+                    mergedEnglishLayout &&
                     cs.isComposing &&
                     cs.inputText.isNotEmpty() &&
                     !strokeActive &&
@@ -2159,7 +2177,7 @@ fun KeyboardView(
                     !candidatePageExpanded,
                 onOpenEnglishSpell = {
                     onHapticFeedback?.invoke()
-                    englishSpellSession = MergedEnglishSpellSession.fromRawInput(cs.inputText)
+                    openEnglishSpellSession(cs.inputText)
                 },
                 mergedEnglishSpellBar = if (!candidatePageExpanded) englishSpellSession?.let { spell ->
                     {
@@ -2648,7 +2666,7 @@ fun KeyboardView(
                         qwertyGeometry = candidateQwerty,
                         floating = state.isFloatingMode,
                         singleCharacterSourceSize = if (singleCharFilter) allExpanded.size else 0,
-                        englishSpellAvailable = merged14 && !state.isAsciiMode && sentenceEdit == null &&
+                        englishSpellAvailable = mergedEnglishLayout && sentenceEdit == null &&
                             cs.isComposing && cs.inputText.isNotEmpty(),
                         englishSpellSession = englishSpellSession,
                         englishSpellSuggestions = englishSpellSuggestions,
@@ -2798,8 +2816,8 @@ fun KeyboardView(
                         },
                         onToggleEnglishSpell = {
                             onHapticFeedback?.invoke()
-                            englishSpellSession = if (englishSpellSession != null) null
-                            else MergedEnglishSpellSession.fromRawInput(cs.inputText)
+                            if (englishSpellSession != null) englishSpellSession = null
+                            else openEnglishSpellSession(cs.inputText)
                         },
                         onEnglishSpellPickLetter = { ch ->
                             onHapticFeedback?.invoke()

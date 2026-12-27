@@ -47,13 +47,15 @@ data class MergedEnglishSpellSession(
     val resolved: String = "",
     val cursor: Int = 0,
     val uppercase: Boolean = false,
+    val groups: Map<String, List<Char>> = GROUP_CHOICES,
+    val lowercaseMerged: Boolean = false,
 ) {
     val isComplete: Boolean get() = cursor >= tokens.size
     val remainingCount: Int get() = (tokens.size - cursor).coerceAtLeast(0)
 
     fun currentChoices(): List<Char>? {
         val tok = tokens.getOrNull(cursor) ?: return null
-        val pair = GROUP_CHOICES[tok] ?: return null
+        val pair = groups[tok] ?: return null
         return if (uppercase) pair.map { it.uppercaseChar() } else pair
     }
 
@@ -70,7 +72,7 @@ data class MergedEnglishSpellSession(
     }
 
     fun appendKey(key: String): MergedEnglishSpellSession? {
-        val token = normalizeVirtualKey(key) ?: return null
+        val token = normalizeVirtualKey(key, groups, lowercaseMerged) ?: return null
         val updated = copy(tokens = tokens + token)
         return updated.autoAdvanceSingles()
     }
@@ -85,7 +87,7 @@ data class MergedEnglishSpellSession(
             val prevIdx = cursor - 1
             val prevToken = tokens.getOrNull(prevIdx)
             val newResolved = resolved.dropLast(1)
-            return if (prevToken != null && prevToken in GROUP_CHOICES) {
+            return if (prevToken != null && prevToken in groups) {
                 copy(resolved = newResolved, cursor = prevIdx, uppercase = false)
             } else {
                 val nextTokens = tokens.toMutableList().apply { removeAt(prevIdx) }
@@ -118,7 +120,7 @@ data class MergedEnglishSpellSession(
         for (i in 0 until remaining) {
             val tok = tokens[cursor + i]
             val ch = lowerWord[prefix.length + i]
-            if (!tokenMatchesChar(tok, ch)) return false
+            if (!tokenMatchesChar(tok, ch, groups)) return false
         }
         return true
     }
@@ -129,7 +131,7 @@ data class MergedEnglishSpellSession(
         var upper = uppercase
         while (cur < tokens.size) {
             val tok = tokens[cur]
-            if (tok in GROUP_CHOICES) break
+            if (tok in groups) break
             val ch = tok.firstOrNull() ?: break
             sb.append(if (upper && ch.isLowerCase()) ch.uppercaseChar() else ch)
             upper = false
@@ -169,30 +171,76 @@ data class MergedEnglishSpellSession(
             'B' to "bn",
         )
 
-        fun tokenMatchesChar(tok: String, lowerChar: Char): Boolean {
-            val group = GROUP_CHOICES[tok]
+        fun buildGroupMap(activeGroups: List<String>): Map<String, List<Char>> {
+            if (activeGroups.isEmpty()) return GROUP_CHOICES
+            val out = LinkedHashMap<String, List<Char>>(activeGroups.size)
+            for (g in activeGroups) {
+                val lower = g.lowercase()
+                if (lower.length > 1 && lower.all { it in 'a'..'z' }) {
+                    out[lower] = lower.toList()
+                }
+            }
+            return out.ifEmpty { GROUP_CHOICES }
+        }
+
+        fun tokenMatchesChar(
+            tok: String,
+            lowerChar: Char,
+            groups: Map<String, List<Char>> = GROUP_CHOICES,
+        ): Boolean {
+            val group = groups[tok]
             return if (group != null) lowerChar in group else tok.lowercase() == lowerChar.toString()
         }
 
-        fun fromRawInput(rawInput: String): MergedEnglishSpellSession {
+        fun fromRawInput(
+            rawInput: String,
+            activeGroups: List<String> = emptyList(),
+            lowercaseMerged: Boolean = false,
+        ): MergedEnglishSpellSession {
+            val groupMap = buildGroupMap(activeGroups)
+            val byUpperFirst = HashMap<Char, String>(groupMap.size)
+            val byLowerFirst = HashMap<Char, String>(groupMap.size)
+            for (g in groupMap.keys) {
+                val first = g.first()
+                byLowerFirst[first] = g
+                byUpperFirst[first.uppercaseChar()] = g
+            }
+            // 自建合并键布局（如 14 键加分号）的 Rime 编码用小写首字母代表合并键（例如 e=er, b=bn, t=ty, u=ui）；
+            // 内置 14 键用大写首字母（E/B/T/U）代表合并键、小写代表侧滑精确字母。
+            val allLower = rawInput.none { it in 'A'..'Z' }
+            val expandLower = lowercaseMerged || allLower
             val tokens = ArrayList<String>(rawInput.length)
             for (ch in rawInput) {
                 if (ch == '\'' || ch == ' ') continue
-                val group = RAW_TOKEN_TO_GROUP[ch]
+                val group = byUpperFirst[ch] ?: if (expandLower) byLowerFirst[ch] else null
                 when {
                     group != null -> tokens.add(group)
                     ch in 'a'..'z' || ch in 'A'..'Z' || ch in '0'..'9' -> tokens.add(ch.toString())
                 }
             }
-            return MergedEnglishSpellSession(tokens = tokens).autoAdvanceSingles()
+            return MergedEnglishSpellSession(
+                tokens = tokens,
+                groups = groupMap,
+                lowercaseMerged = expandLower,
+            ).autoAdvanceSingles()
         }
 
-        internal fun normalizeVirtualKey(key: String): String? {
+        internal fun normalizeVirtualKey(
+            key: String,
+            groups: Map<String, List<Char>> = GROUP_CHOICES,
+            lowercaseMerged: Boolean = false,
+        ): String? {
             if (key.isEmpty()) return null
             val lower = key.lowercase()
-            if (lower in GROUP_CHOICES) return lower
+            if (lower in groups) return lower
             if (key.length == 1) {
                 val ch = key[0]
+                if (lowercaseMerged && ch in 'a'..'z') {
+                    groups.keys.firstOrNull { it.first() == ch }?.let { return it }
+                }
+                if (ch in 'A'..'Z') {
+                    groups.keys.firstOrNull { it.first().uppercaseChar() == ch }?.let { return it }
+                }
                 if (ch in 'a'..'z' || ch in 'A'..'Z' || ch in '0'..'9') {
                     return ch.toString()
                 }

@@ -392,7 +392,41 @@ private fun CandidatePageContent(
                             }
                         }
                     }
-                    if (callbacks.onToggleSingleCharFilter == null) Spacer(Modifier.weight(1f)) else RailKey(
+                    if (state.englishSpellAvailable && callbacks.onToggleEnglishSpell != null) {
+                        val spell = state.englishSpellSession
+                        val accent = if (state.railAccentColor != Color.Unspecified) state.railAccentColor else state.textColor
+                        if (spell != null) {
+                            spell.currentChoices()?.forEach { ch ->
+                                RailKey(
+                                    onClick = { callbacks.onEnglishSpellPickLetter?.invoke(ch) },
+                                    keyBg = accent.copy(alpha = 0.22f),
+                                    textColor = state.textColor,
+                                    modifier = Modifier.height(36.dp).testTag("expanded-en-choice-$ch"),
+                                ) {
+                                    Text(ch.toString(), color = state.textColor, fontSize = 18.sp, fontWeight = FontWeight.Bold)
+                                }
+                            }
+                        }
+                        RailKey(
+                            onClick = callbacks.onToggleEnglishSpell,
+                            keyBg = if (spell != null) accent.copy(alpha = 0.28f) else keyBg,
+                            textColor = if (spell != null) accent else state.textColor,
+                            modifier = Modifier.height(36.dp).testTag("expanded-en-toggle"),
+                        ) {
+                            Text("EN", color = if (spell != null) accent else state.textColor, fontSize = 13.sp, fontWeight = FontWeight.Bold, maxLines = 1)
+                        }
+                    }
+                    if (state.englishSpellSession != null && callbacks.onEnglishSpellToggleCase != null) {
+                        val spell = state.englishSpellSession
+                        RailKey(
+                            onClick = callbacks.onEnglishSpellToggleCase,
+                            keyBg = if (spell.uppercase) state.textColor.copy(alpha = 0.28f) else keyBg,
+                            textColor = state.textColor,
+                            modifier = Modifier.weight(1f).testTag("expanded-en-case-key"),
+                        ) {
+                            Text(if (spell.uppercase) "AA" else "Aa", color = state.textColor, fontSize = 13.sp, maxLines = 1)
+                        }
+                    } else if (callbacks.onToggleSingleCharFilter == null) Spacer(Modifier.weight(1f)) else RailKey(
                         onClick = callbacks.onToggleSingleCharFilter,
                         keyBg = if (state.singleCharFilter) state.textColor.copy(alpha = 0.28f) else keyBg,
                         textColor = state.textColor,

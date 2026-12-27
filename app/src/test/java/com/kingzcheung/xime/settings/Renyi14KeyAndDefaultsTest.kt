@@ -148,5 +148,25 @@ class Renyi14KeyAndDefaultsTest {
         // TEBBU (tenni): picking 't' still suggests tennis
         val tebbu = MergedEnglishSpellSession.fromRawInput("TEBBU").pickLetter('t')
         assertEquals(listOf("tennis"), MergedEnglishSuggestionIndex.suggestFrom(tebbu, user, dict))
+
+        // Custom merged 14-key+semicolon layout sends lowercase merged keys ("eebtu" -> renyi, "tmuz" -> tmux)
+        val customGroups = listOf("qw", "er", "ty", "ui", "op", "as", "df", "gh", "jk", "zx", "cv", "bn")
+        var custom = MergedEnglishSpellSession.fromRawInput("eebtu", customGroups, lowercaseMerged = true)
+        assertEquals(listOf('e', 'r'), custom.currentChoices())
+        custom = custom.pickLetter('r')
+        assertEquals(listOf('e', 'r'), custom.currentChoices())
+        custom = custom.pickLetter('e')
+        assertEquals(listOf('b', 'n'), custom.currentChoices())
+        custom = custom.pickLetter('n')
+        assertEquals(listOf('t', 'y'), custom.currentChoices())
+        custom = custom.pickLetter('y')
+        assertEquals(listOf('u', 'i'), custom.currentChoices())
+        custom = custom.pickLetter('i')
+        assertTrue(custom.isComplete)
+        assertEquals("renyi", custom.resolved)
+
+        // Custom layout tapping lowercase "e" in EN mode appends merged group "er"
+        val appended = custom.appendKey("e")!!
+        assertEquals(listOf('e', 'r'), appended.currentChoices())
     }
 }
