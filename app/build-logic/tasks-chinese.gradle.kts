@@ -504,21 +504,19 @@ val prepareChineseDictionaries by tasks.registering {
             return M
         """.trimIndent())
         // Re-index the pinned English word sources; never lowercase the displayed text.
-        // Exact whole-word digits only: no abbreviation/completion collisions with Chinese.
-        // Words of the bundled frequency-ordered english.txt, upstream's curated internet/brand list and
-        // two-letter capitals are offered in Chinese T9, weighted by frequency rank. Beyond the 3000 most
-        // common only words of five letters and more, at weight 1, so they never come before a commoner
-        // word on the same keys and short ones (zoo, xi) do not sit among Chinese candidates of short
-        // inputs (terminal used to be missing on nine keys).
-        val commonEnglish = file("src/main/assets/english.txt").readLines().map { it.trim().lowercase(java.util.Locale.ROOT) }
-            .filter { it.isNotEmpty() }.withIndex().filter { it.index < 3000 || it.value.length >= 5 }
-            .associate { it.value to maxOf(1, 3000 - it.index) }
+        // Full 10,000-word frequency scale from english.txt so standard English words (e.g. tennis, keyboard,
+        // calendar) have proper weights on 9-key and 14-key prefix completion and exact lookup.
+        val englishList = file("src/main/assets/english.txt").readLines()
+            .map { it.trim().lowercase(java.util.Locale.ROOT) }
+            .filter { it.length >= 2 && it.all { c -> c in 'a'..'z' } }
+        val commonEnglish = englishList.withIndex()
+            .associate { it.value to maxOf(10, 10000 - it.index) }
         val english = linkedMapOf<String, String>()
         val english14 = linkedMapOf<String, String>()
         val digits = "22233344455566677778889999"
         // 14 keys: letter pairs share a key sent as its capital (qw → Q …); l and m are keys of their own.
         val keys14 = "ABCDEDGGUJJlmBOOQEATUCQZTZ"
-        // Personal technical terms: guarantee presence and usable weight on 9-key and 14-key English tables.
+        // Personal technical terms: guarantee presence and top priority on 9-key and 14-key English tables.
         val renyiTechTerms = listOf(
             "WireGuard", "OpenSSH", "Tailscale", "GitHub", "Docker", "Linux",
             "HTTPS", "HTTP", "SSH", "key", "VPN", "DNS", "TCP", "UDP", "API", "git",
@@ -527,8 +525,8 @@ val prepareChineseDictionaries by tasks.registering {
             val lower = term.lowercase(java.util.Locale.ROOT)
             val code9 = lower.map { digits[it - 'a'] }.joinToString("")
             val code14 = lower.map { keys14[it - 'a'] }.joinToString("")
-            english["$term\t$code9"] = "$term\t$code9\t3000"
-            english14["$term\t$code14"] = "$term\t$code14\t3000"
+            english["$term\t$code9"] = "$term\t$code9\t10500"
+            english14["$term\t$code14"] = "$term\t$code14\t10500"
         }
         for (source in listOf("en_ext", "en")) {
             File(root, "en_dicts/$source.dict.yaml").useLines { lines ->
@@ -572,6 +570,16 @@ val prepareChineseDictionaries by tasks.registering {
                     }
                 }
             }
+        }
+        // Guarantee every standard frequency-ordered English word in english.txt is present in 9-key and 14-key tables.
+        val seenLower14 = english14.keys.map { it.substringBefore('\t').lowercase(java.util.Locale.ROOT) }.toHashSet()
+        val seenLower9 = english.keys.map { it.substringBefore('\t').lowercase(java.util.Locale.ROOT) }.toHashSet()
+        for (word in englishList) {
+            val w = commonEnglish[word] ?: continue
+            val code9 = word.map { digits[it - 'a'] }.joinToString("")
+            val code14 = word.map { keys14[it - 'a'] }.joinToString("")
+            if (seenLower9.add(word)) english.putIfAbsent("$word\t$code9", "$word\t$code9\t$w")
+            if (seenLower14.add(word)) english14.putIfAbsent("$word\t$code14", "$word\t$code14\t$w")
         }
         // Mixed words' weights on the Chinese dictionary's scale (2026-11-11「都按权重算」: B站, 哆啦A梦, C罗 typed in
         // full sat 6th by a placing rule, off the candidate bar). data/cyime_mixed_word_counts.tsv holds each word's

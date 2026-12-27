@@ -184,15 +184,17 @@ recognizer:
   patterns:
     punct: "^/([0-9]+[a-z]*|[a-z]+)$"
 
-# 英文词（同 pinyin_14jian，按 14 键合并键编码）：支持独立英文词和中英混合词（B站、WireGuard、SSH 等），选过后按用户词频学习。
+# 英文词（同 pinyin_14jian，按 14 键合并键编码）：支持独立英文词、第 5 键前缀补全和中英混合词（B站、WireGuard、SSH、tennis 等），选过后按用户词频学习。
 k14_english:
   dictionary: cyime_k14_english
   enable_completion: false
   enable_sentence: false
   enable_user_dict: true
   initial_quality: -1
-  exact_quality: 1.01
-  common_short_quality: 0.2
+  exact_quality: 2.5
+  completion_quality: 2.4
+  completion_min_keys: 5
+  common_short_quality: 2.3
   comment_format: []
   completion_limit: 3
   completion_keys: "QETUOADGJZCBlm"

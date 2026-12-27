@@ -14,10 +14,14 @@ object ChineseSchemas {
     /** Only known, unedited predecessor bytes may migrate; personal/market ownership wins above. */
     internal fun isPreviousMergedBuiltin(path: String, bytes: ByteArray): Boolean {
         val expected = when (path) {
-            "pinyin_14jian.schema.yaml" -> setOf("8c4006fcc6ef623384aa0f79335d548f14a1603a36cc8668cea0ec3e76f6a8da")
+            "pinyin_14jian.schema.yaml" -> setOf(
+                "8c4006fcc6ef623384aa0f79335d548f14a1603a36cc8668cea0ec3e76f6a8da",
+                "4a2963266ff2b59bc232705d2f09c85561667ab24984e9ff887ca8fc6dc9201b",
+            )
             "double_pinyin_flypy_14jian.schema.yaml" -> setOf(
                 "fbae7fee582beda5e9ce16c9da53f5e5505db96ef9a83460043aec3a4025effa",
                 "d076d1cd7e400c1073cac8ff88e53e6d6bd1d6954ba5c732cda1e351ceb3526b",
+                "cab6ed1be7db58787fc9438426197c8c2df6db1857d85d375e8ede997f337987",
             )
             else -> return false
         }

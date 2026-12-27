@@ -360,11 +360,12 @@ k14_english:
   # 四个键以上的整词和中英混合词（B站）：这里给的分高于单字，保证进入候选规则（cyime_candidate_policy）排的前 64 个，
   # 再由它放到所有拼全了的中文候选后面，最早第 6 位。选过的词照常按用户词频往前排。2026-11-08 以前排在全部中文后面
   # （九键 shit 第 87、14 键 B站 第 118），等于打不出来。三个键以下的纯英文词不变。
-  exact_quality: 1.01
-  # 三个键以下、在中文里常用的英文词（ok、app，cyime_english_weights.txt 过常用线）逐字母打出时，分数从 -1 提到 0.2，
-  # 和九键的短词一样：排在简拼猜的词（OJ 的 评价，0.001 左右）前面，拼全了的中文（1 以上）后面。同一个词只提一种写法，
-  # 不常用的、缩写展开的（UUD 的 User ID）不变（2026-12-07 #871：14 键 OJ 翻 300 个都没有 ok）。
-  common_short_quality: 0.2
+  exact_quality: 2.5
+  completion_quality: 2.4
+  completion_min_keys: 5
+  # 三个键以下、在中文里常用的英文词（ok、app，cyime_english_weights.txt 过常用线）逐字母打出时，分数提到 2.3，
+  # 保证进入 CandidatePolicy 首屏，再由 CandidatePolicy 保持中文首选在先（不抢占中文第 1 位）。
+  common_short_quality: 2.3
   comment_format: []
   completion_limit: 3
   completion_keys: "QETUOADGJZCBlm"

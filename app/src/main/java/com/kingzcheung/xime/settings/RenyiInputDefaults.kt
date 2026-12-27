@@ -35,6 +35,17 @@ internal object RenyiInputDefaults {
                 .putBoolean("renyi_0211_matex_defaults", true)
                 .apply()
         }
+        // 恢复 14 键 / 26 键打拼音时划笔画筛选（避免曾误触「左右滑选字母」等互斥手势导致划笔画无响应）。
+        if (!prefs.getBoolean("renyi_0212_restore_stroke_assist", false)) {
+            val slides = gestures(KeyboardInputPreferences.read(context)).keySlides
+            val edit = prefs.edit()
+            SlideKeyboard.entries.forEach { edit.putString(it.prefKey, slides[it].encode()) }
+            KeyboardInputPreferences.LEGACY_SLIDE_KEYS.forEach { edit.remove(it) }
+            edit.putBoolean(KeySlides.SETS_KEY, true)
+                .putBoolean("aux_code_stroke", true)
+                .putBoolean("renyi_0212_restore_stroke_assist", true)
+                .apply()
+        }
         if (prefs.getBoolean(MIGRATION, false)) return
         val slides = gestures(KeyboardInputPreferences.read(context)).keySlides
         val edit = prefs.edit()

@@ -123,42 +123,103 @@ class EnglishLearningTranslation : public CacheTranslation {
 };
 }  // namespace
 an<Translation> T9EnglishTranslator::Query(const string& input, const Segment& segment) {
+  auto lower_of = [](const string& s) {
+    string out(s);
+    for (char& c : out) {
+      if (c >= 'A' && c <= 'Z') c = static_cast<char>(c - 'A' + 'a');
+    }
+    return out;
+  };
   an<Translation> exact =
       New<EnglishLearningTranslation>(TableTranslator::Query(input, segment), exact_quality_,
                                       common_short_quality_, common_short_min_count_);
+  vector<an<Candidate>> words;
+  std::set<string> exact_lower;
   if (exact_quality_ > -1e9 && exact && !exact->exhausted()) {
     // Rime merges translations by the quality of each one's next candidate, so a lower-quality word ahead of a
     // slotted one (bit before A股 for 248) kept that one after every Chinese candidate: order the whole words by
-    // quality first (only exact matches of the typed keys, a handful).
-    vector<an<Candidate>> words;
+    // quality and dictionary weight first (only exact matches of the typed keys, a handful).
     for (; words.size() < 64 && !exact->exhausted(); exact->Next()) words.push_back(exact->Peek());
     std::stable_sort(words.begin(), words.end(), [](const an<Candidate>& a, const an<Candidate>& b) {
-      return a->quality() > b->quality();
+      if (a->quality() != b->quality()) return a->quality() > b->quality();
+      const auto pa = As<Phrase>(Candidate::GetGenuineCandidate(a));
+      const auto pb = As<Phrase>(Candidate::GetGenuineCandidate(b));
+      const double wa = pa ? pa->weight() : -1e9;
+      const double wb = pb ? pb->weight() : -1e9;
+      return wa > wb;
     });
-    auto sorted = New<FifoTranslation>();
-    for (const auto& word : words) sorted->Append(word);
-    exact = exact->exhausted() ? an<Translation>(sorted) : an<Translation>(sorted + exact);
+    // Cap high-priority unlearned exact/short slots so English never crowds Chinese out of CandidatePolicy's head_.
+    int exact_boosted = 0;
+    int short_boosted = 0;
+    for (auto& word : words) {
+      exact_lower.insert(lower_of(word->text()));
+      auto phrase = As<Phrase>(Candidate::GetGenuineCandidate(word));
+      if (!phrase || phrase->entry().commit_count > 0 || HasHan(phrase->text())) continue;
+      if (exact_quality_ > 1.5 && phrase->quality() >= exact_quality_ - 1e-6) {
+        if (++exact_boosted > 3) phrase->set_quality(initial_quality_);
+      } else if (common_short_quality_ > 1.5 && phrase->quality() >= common_short_quality_ - 1e-6) {
+        if (++short_boosted > 2) phrase->set_quality(initial_quality_);
+      }
+    }
   }
-  // CyIME: a few common words starting with the typed keys, after the whole words: English typed
-  // half way shows up as on 26 keys. From 4 keys on, so short inputs stay Chinese.
+  // CyIME: top common words starting with the typed keys, sorted by dictionary weight so prefix completion
+  // pops up standard English & technical words (e.g. QUEEG -> WireGuard, TEBBU -> tennis) from 5 keys on.
+  vector<an<Candidate>> promoted_completions;
+  vector<an<Candidate>> tail_completions;
   if (completion_limit_ > 0 && input.size() >= 4 && input.size() <= 32 &&
       input.find_first_not_of(completion_keys_) == string::npos && segment.HasAnyTagIn(tags_) &&
       dict_ && dict_->loaded()) {
     DictEntryIterator iter;
-    dict_->LookupWords(&iter, input, true, 64, &blacklist());
-    auto completions = New<FifoTranslation>();
-    for (int taken = 0; taken < completion_limit_ && !iter.exhausted(); iter.Next()) {
+    dict_->LookupWords(&iter, input, true, 128, &blacklist());
+    vector<an<DictEntry>> candidates;
+    for (; !iter.exhausted() && candidates.size() < 128; iter.Next()) {
       auto entry = iter.Peek();
       if (!entry || entry->remaining_code_length <= 0) continue;
-      auto word = New<DictEntry>(*entry);
+      candidates.push_back(New<DictEntry>(*entry));
+    }
+    std::stable_sort(candidates.begin(), candidates.end(), [](const an<DictEntry>& a, const an<DictEntry>& b) {
+      if (a->weight != b->weight) return a->weight > b->weight;
+      return a->remaining_code_length < b->remaining_code_length;
+    });
+    const bool promote_completions =
+        completion_quality_ > -1e9 && input.size() >= static_cast<size_t>(std::max(1, completion_min_keys_));
+    std::set<string> seen_comp = exact_lower;
+    int taken = 0;
+    for (auto& word : candidates) {
+      if (taken >= completion_limit_) break;
+      const string key = lower_of(word->text);
+      if (!seen_comp.insert(key).second) continue;
       word->comment.clear();
       auto phrase = New<Phrase>(language(), "completion", segment.start,
                                 segment.start + input.size(), word);
-      phrase->set_quality(initial_quality_ - 0.5);
-      completions->Append(phrase);
+      if (promote_completions && taken < 2) {
+        phrase->set_quality(completion_quality_);
+        promoted_completions.push_back(phrase);
+      } else {
+        phrase->set_quality(initial_quality_ - 0.5);
+        tail_completions.push_back(phrase);
+      }
       ++taken;
     }
-    if (!completions->exhausted()) exact = New<DistinctTranslation>(exact + completions);
+  }
+  if (!words.empty() || !promoted_completions.empty() || !tail_completions.empty()) {
+    auto combined = New<FifoTranslation>();
+    vector<an<Candidate>> high;
+    vector<an<Candidate>> low;
+    for (auto& w : words) {
+      if (w->quality() > initial_quality_) high.push_back(w);
+      else low.push_back(w);
+    }
+    for (auto& c : promoted_completions) high.push_back(c);
+    std::stable_sort(high.begin(), high.end(), [](const an<Candidate>& a, const an<Candidate>& b) {
+      return a->quality() > b->quality();
+    });
+    for (auto& c : high) combined->Append(c);
+    for (auto& c : low) combined->Append(c);
+    for (auto& c : tail_completions) combined->Append(c);
+    exact = (exact && !exact->exhausted())
+                ? an<Translation>(New<DistinctTranslation>(combined + exact))
+                : an<Translation>(combined);
   }
   // Bounded exact prefix lookups, never scan the word list or enumerate letter
   // combinations. Learned full codes naturally come back through the base query.
