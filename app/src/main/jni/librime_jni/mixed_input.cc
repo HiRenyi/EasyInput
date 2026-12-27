@@ -15,6 +15,7 @@
 #include <regex>
 #include <set>
 #include <string_view>
+#include <sys/stat.h>
 #include <unordered_map>
 #include <unordered_set>
 #include <utility>
@@ -223,6 +224,76 @@ class Lexicon {
   std::string shared_;
   std::vector<Node> nodes_;
   std::vector<Word> words_;
+};
+
+// Live cache of user-learned English words (user_data_dir/cyime_en_memory.txt).
+// Reloads automatically whenever the file's mtime/size changes so newly spelled words
+// (e.g. Linux commands from 14-key EN spell-pick mode) appear on the very next keystroke.
+class UserEnglishMemory {
+ public:
+  struct Entry {
+    std::string text;
+    std::string lower;
+    size_t alpha_len = 0;  // leading ASCII letter length (supports words like ipv6 / gpt4)
+  };
+  static UserEnglishMemory& Get() {
+    static UserEnglishMemory memory;
+    return memory;
+  }
+  const std::vector<Entry>& Words() {
+    const std::string path = Service::instance().deployer().user_data_dir.string() + "/cyime_en_memory.txt";
+    struct stat st {};
+    if (stat(path.c_str(), &st) != 0) {
+      if (!words_.empty() || path_ != path) {
+        words_.clear();
+        path_ = path;
+        mtime_ = 0;
+        size_ = -1;
+      }
+      return words_;
+    }
+    if (path_ == path && mtime_ == st.st_mtime && size_ == static_cast<long long>(st.st_size)) {
+      return words_;
+    }
+    path_ = path;
+    mtime_ = st.st_mtime;
+    size_ = static_cast<long long>(st.st_size);
+    words_.clear();
+    std::ifstream in(path);
+    if (!in) return words_;
+    std::string line;
+    std::vector<Entry> raw;
+    while (std::getline(in, line)) {
+      if (!line.empty() && line.back() == '\r') line.pop_back();
+      while (!line.empty() && (line.back() == ' ' || line.back() == '\t')) line.pop_back();
+      if (line.size() < 2 || line.size() > 40) continue;
+      size_t alpha = 0;
+      while (alpha < line.size() && IsLetter(line[alpha])) ++alpha;
+      if (alpha < 2) continue;
+      bool tail_ok = true;
+      for (size_t i = alpha; i < line.size(); ++i) {
+        if (line[i] < '0' || line[i] > '9') { tail_ok = false; break; }
+      }
+      if (!tail_ok) continue;
+      raw.push_back({line, LowerOf(line), alpha});
+    }
+    // Keep newest spelling per lowercase word, newest last (higher recency index).
+    std::unordered_set<std::string> seen;
+    std::vector<Entry> dedup;
+    dedup.reserve(raw.size());
+    for (auto it = raw.rbegin(); it != raw.rend(); ++it) {
+      if (seen.insert(it->lower).second) dedup.push_back(std::move(*it));
+    }
+    std::reverse(dedup.begin(), dedup.end());
+    words_.swap(dedup);
+    return words_;
+  }
+
+ private:
+  std::string path_;
+  time_t mtime_ = 0;
+  long long size_ = -1;
+  std::vector<Entry> words_;
 };
 
 // The model's word for an English text: as written, lower case, capitalized, upper case.
@@ -525,31 +596,67 @@ class MixedTranslator : public Translator {
   void CollectMergedStandalone(const std::string& input, const Segment& segment) {
     const size_t n = input.size();
     if (n < 2 || n > kMaxWord) return;
-    const auto& lex = Lexicon::Get();
-    const auto& nodes = lex.nodes();
-    if (nodes.empty()) return;
-
-    std::vector<int> frontier{0};
-    std::vector<int> next_frontier;
-    std::unordered_set<int> visited_step;
-    for (size_t i = 0; i < n && !frontier.empty(); ++i) {
+    for (size_t i = 0; i < n; ++i) {
       const unsigned char key = static_cast<unsigned char>(input[i]);
       if (key >= 128 || keys_.letters[key].empty()) return;
-      next_frontier.clear();
-      visited_step.clear();
-      for (int u : frontier) {
-        for (char c : keys_.letters[key]) {
-          const int v = nodes[u].next[c - 'a'];
-          if (v >= 0 && visited_step.insert(v).second) {
-            next_frontier.push_back(v);
-            if (next_frontier.size() >= 256) break;
-          }
-        }
-        if (next_frontier.size() >= 256) break;
-      }
-      frontier.swap(next_frontier);
     }
-    if (frontier.empty()) return;
+
+    struct ScoredWord {
+      std::string text;
+      double score;
+      bool completion;
+    };
+    std::vector<ScoredWord> all_hits;
+
+    // 1) User-learned English words (cyime_en_memory.txt): exact matches from 2 keys, prefix completions from 4 keys.
+    const auto& user_words = UserEnglishMemory::Get().Words();
+    for (size_t idx = 0; idx < user_words.size(); ++idx) {
+      const auto& u = user_words[idx];
+      if (u.alpha_len < n) continue;
+      const bool exact = (u.alpha_len == n);
+      if (!exact && n < 4) continue;
+      bool ok = true;
+      for (size_t i = 0; i < n; ++i) {
+        const unsigned char key = static_cast<unsigned char>(input[i]);
+        if (keys_.letters[key].find(u.lower[i]) == std::string::npos) {
+          ok = false;
+          break;
+        }
+      }
+      if (!ok) continue;
+      const double recency = static_cast<double>(idx) * 0.5;
+      double s = (exact ? 950000.0 : 900000.0) + recency;
+      if (!exact && u.text.size() > n) {
+        s -= 120.0 * static_cast<double>(u.text.size() - n);
+      }
+      all_hits.push_back({u.text, s, !exact});
+    }
+
+    // 2) Built-in standard English lexicon (23k+ words): exact matches + 5-key prefix completions.
+    const auto& lex = Lexicon::Get();
+    const auto& nodes = lex.nodes();
+    std::vector<int> frontier;
+    if (!nodes.empty()) {
+      frontier.push_back(0);
+      std::vector<int> next_frontier;
+      std::unordered_set<int> visited_step;
+      for (size_t i = 0; i < n && !frontier.empty(); ++i) {
+        const unsigned char key = static_cast<unsigned char>(input[i]);
+        next_frontier.clear();
+        visited_step.clear();
+        for (int u : frontier) {
+          for (char c : keys_.letters[key]) {
+            const int v = nodes[u].next[c - 'a'];
+            if (v >= 0 && visited_step.insert(v).second) {
+              next_frontier.push_back(v);
+              if (next_frontier.size() >= 256) break;
+            }
+          }
+          if (next_frontier.size() >= 256) break;
+        }
+        frontier.swap(next_frontier);
+      }
+    }
 
     auto is_renyi_term = [](const std::string& lower) {
       for (const auto term : renyi::kTerms) {
@@ -574,57 +681,55 @@ class MixedTranslator : public Translator {
       return s;
     };
 
-    struct ScoredWord {
-      int id;
-      double score;
-      bool completion;
-    };
-    std::vector<ScoredWord> all_hits;
-    for (int u : frontier) {
-      for (int id : nodes[u].words) {
-        const auto& w = lex.word(id);
-        const std::string lower = LowerOf(w.text);
-        const bool inner_caps = w.text.size() > 1 && std::any_of(w.text.begin() + 1, w.text.end(),
-                                                                 [](char c) { return c >= 'A' && c <= 'Z'; });
-        const bool strong = w.weight > 1 || w.chat_weight > 0 || w.caps || inner_caps || is_renyi_term(lower);
-        if (n == 2) {
-          if (!kTwoLetter.count(lower)) continue;
-        } else if (n == 3) {
-          if (!(w.chat_weight >= 1134 || w.weight >= 5000 || w.caps || inner_caps || is_renyi_term(lower))) continue;
-        } else if (n == 4) {
-          if (!strong) continue;
+    if (!frontier.empty()) {
+      for (int u : frontier) {
+        for (int id : nodes[u].words) {
+          const auto& w = lex.word(id);
+          const std::string lower = LowerOf(w.text);
+          const bool inner_caps = w.text.size() > 1 && std::any_of(w.text.begin() + 1, w.text.end(),
+                                                                   [](char c) { return c >= 'A' && c <= 'Z'; });
+          const bool strong = w.weight > 1 || w.chat_weight > 0 || w.caps || inner_caps || is_renyi_term(lower);
+          if (n == 2) {
+            if (!kTwoLetter.count(lower)) continue;
+          } else if (n == 3) {
+            if (!(w.chat_weight >= 1134 || w.weight >= 5000 || w.caps || inner_caps || is_renyi_term(lower))) continue;
+          } else if (n == 4) {
+            if (!strong) continue;
+          }
+          all_hits.push_back({w.text, score_word(w, false), false});
         }
-        all_hits.push_back({id, score_word(w, false), false});
+      }
+
+      if (n >= 5) {
+        std::vector<std::pair<int, size_t>> queue;
+        queue.reserve(512);
+        std::unordered_set<int> seen_nodes;
+        for (int u : frontier) {
+          if (seen_nodes.insert(u).second) queue.push_back({u, n});
+        }
+        for (size_t qi = 0; qi < queue.size() && qi < 1536; ++qi) {
+          const int u = queue[qi].first;
+          const size_t depth = queue[qi].second;
+          if (depth > n) {
+            for (int id : nodes[u].words) {
+              const auto& w = lex.word(id);
+              const bool inner_caps = w.text.size() > 1 && std::any_of(w.text.begin() + 1, w.text.end(),
+                                                                       [](char c) { return c >= 'A' && c <= 'Z'; });
+              if (!(w.weight > 1 || w.chat_weight > 0 || w.caps || inner_caps)) continue;
+              all_hits.push_back({w.text, score_word(w, true), true});
+            }
+          }
+          if (depth >= kMaxWord) continue;
+          for (int nxt : nodes[u].next) {
+            if (nxt >= 0 && queue.size() < 1536 && seen_nodes.insert(nxt).second) {
+              queue.push_back({nxt, depth + 1});
+            }
+          }
+        }
       }
     }
 
-    if (n >= 5) {
-      std::vector<std::pair<int, size_t>> queue;
-      queue.reserve(512);
-      std::unordered_set<int> seen_nodes;
-      for (int u : frontier) {
-        if (seen_nodes.insert(u).second) queue.push_back({u, n});
-      }
-      for (size_t qi = 0; qi < queue.size() && qi < 1536; ++qi) {
-        const int u = queue[qi].first;
-        const size_t depth = queue[qi].second;
-        if (depth > n) {
-          for (int id : nodes[u].words) {
-            const auto& w = lex.word(id);
-            const bool inner_caps = w.text.size() > 1 && std::any_of(w.text.begin() + 1, w.text.end(),
-                                                                     [](char c) { return c >= 'A' && c <= 'Z'; });
-            if (!(w.weight > 1 || w.chat_weight > 0 || w.caps || inner_caps)) continue;
-            all_hits.push_back({id, score_word(w, true), true});
-          }
-        }
-        if (depth >= kMaxWord) continue;
-        for (int nxt : nodes[u].next) {
-          if (nxt >= 0 && queue.size() < 1536 && seen_nodes.insert(nxt).second) {
-            queue.push_back({nxt, depth + 1});
-          }
-        }
-      }
-    }
+    if (all_hits.empty()) return;
     std::stable_sort(all_hits.begin(), all_hits.end(),
                      [](const ScoredWord& a, const ScoredWord& b) { return a.score > b.score; });
 
@@ -632,10 +737,9 @@ class MixedTranslator : public Translator {
     std::set<std::string> seen_lower;
     for (const auto& h : all_hits) {
       if (out.size() >= 2) break;
-      const auto& w = lex.word(h.id);
-      const std::string lower = LowerOf(w.text);
+      const std::string lower = LowerOf(h.text);
       if (!seen_lower.insert(lower).second) continue;
-      out.push_back(New<MixedCandidate>(segment.start, segment.start + n, w.text, 0.0, 0, false,
+      out.push_back(New<MixedCandidate>(segment.start, segment.start + n, h.text, 0.0, 0, false,
                                         h.completion, false, false));
     }
     if (!out.empty()) ProducedExtras()[engine_] = std::move(out);

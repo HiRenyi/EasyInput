@@ -809,6 +809,9 @@ fun KeyboardView(
         var strokeDrawing by remember { mutableStateOf(false) }
         var strokeRevision by remember { mutableIntStateOf(0) }
         fun clearCandidateStroke() { strokeCode = ""; strokeWindow = false }
+        var englishSpellSession by remember(state.inputSessionId, state.currentSchemaId, state.isAsciiMode) {
+            mutableStateOf<MergedEnglishSpellSession?>(null)
+        }
         fun addCandidateStroke(code: Char) {
             // 手写和展开页的笔画按未确认音节逐字轮转，选定后下一段从空笔画开始。
             // 只剩联想词（已上屏）或在改句子里某个词时，没有引擎输入可挂，照旧在界面上筛眼前这几个词。
@@ -1131,13 +1134,46 @@ fun KeyboardView(
                 }
             }
             callbacks.onDismissPreeditEditor = when {
+                englishSpellSession != null -> ({ englishSpellSession = null })
                 sentenceEdit != null -> ({ closeSentenceEdit(); viewModel.setCandidatePageExpanded(false) })
                 preeditEditSession != null || preeditOpening -> ({ closePreeditEditor() })
                 else -> null
             }
-            callbacks.onExitPreeditEditor = if (sentenceEdit == null && (preeditEditSession != null || preeditOpening))
+            callbacks.onExitPreeditEditor = if (englishSpellSession == null && sentenceEdit == null && (preeditEditSession != null || preeditOpening))
                 ({ exitPreeditEditor() }) else null
-            callbacks.onPreeditKeyInput = if (sentenceEdit != null) ({ key ->
+            callbacks.onPreeditKeyInput = if (englishSpellSession != null) ({ key ->
+                val cur = englishSpellSession
+                when {
+                    cur == null -> false
+                    key == "delete" -> {
+                        englishSpellSession = cur.backspace()
+                        true
+                    }
+                    key == "clear_all" || key == "clear_composition" -> {
+                        englishSpellSession = null
+                        false
+                    }
+                    key == "space" || key == "enter" -> {
+                        if (cur.isComplete && cur.resolved.isNotEmpty()) {
+                            val word = cur.resolved
+                            englishSpellSession = null
+                            callbacks.onCommitLearnedEnglishWord?.invoke(word)
+                        }
+                        true
+                    }
+                    else -> {
+                        val appended = cur.appendKey(key)
+                        if (appended != null) {
+                            englishSpellSession = appended
+                            true
+                        } else {
+                            // 非字母键（如符号/模式切换）：退出 EN 拼选并交回默认处理
+                            englishSpellSession = null
+                            false
+                        }
+                    }
+                }
+            }) else if (sentenceEdit != null) ({ key ->
                 val owner = sentenceEdit
                 val typed = sentenceEditKey(key,
                     state.inputProfile.layout == com.kingzcheung.xime.settings.InputLayout.MERGED14 && !state.isAsciiMode)
@@ -2088,6 +2124,51 @@ fun KeyboardView(
                 onAuxCode = {
                     onHapticFeedback?.invoke()
                     callbacks.onKeyPress(com.kingzcheung.xime.service.AuxCodeController.KEY, false)
+                },
+                englishSpellShown = englishSpellSession == null &&
+                    !state.isAsciiMode &&
+                    state.inputProfile.layout == com.kingzcheung.xime.settings.InputLayout.MERGED14 &&
+                    cs.isComposing &&
+                    cs.inputText.isNotEmpty() &&
+                    !strokeActive &&
+                    sentenceEdit == null &&
+                    !candidatePageExpanded,
+                onOpenEnglishSpell = {
+                    onHapticFeedback?.invoke()
+                    englishSpellSession = MergedEnglishSpellSession.fromRawInput(cs.inputText)
+                },
+                mergedEnglishSpellBar = englishSpellSession?.let { spell ->
+                    {
+                        MergedEnglishSpellBar(
+                            session = spell,
+                            visuals = CandidateBarVisuals(
+                                backgroundColor = Color.Transparent,
+                                textColor = candidateTextColor,
+                                dividerColor = dividerColor,
+                                accentColor = accentColor,
+                                selectedTextColor = candidateSelectedTextColor,
+                                isDarkTheme = state.isDarkTheme,
+                                preeditBackgroundColor = keyBgColor,
+                            ),
+                            onPickLetter = { ch ->
+                                onHapticFeedback?.invoke()
+                                englishSpellSession = englishSpellSession?.pickLetter(ch)
+                            },
+                            onToggleUppercase = {
+                                onHapticFeedback?.invoke()
+                                englishSpellSession = englishSpellSession?.toggleUppercase()
+                            },
+                            onCommitWord = { word ->
+                                onHapticFeedback?.invoke()
+                                englishSpellSession = null
+                                callbacks.onCommitLearnedEnglishWord?.invoke(word)
+                            },
+                            onCancel = {
+                                onHapticFeedback?.invoke()
+                                englishSpellSession = null
+                            },
+                        )
+                    }
                 },
                 page = barPage,
                 candidatePageExpanded = candidatePageExpanded,

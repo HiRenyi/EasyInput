@@ -226,6 +226,11 @@ internal fun rememberImeKeyboardCallbacks(
                     else service.textCommit.commitLiteralText(text, preserveWidth = true)
                 }
             },
+            onCommitLearnedEnglishWord = { word ->
+                if (service.inputReadiness.ticket() != null) {
+                    service.keyRouter.commitMergedSpelledEnglish(word)
+                }
+            },
             onDeleteKaomoji = service::deleteKaomojiBeforeCursor,
             onDeleteText = { count -> service.textCommit.deleteClipboardChars(count) },
             onKeyboardResize = resize@{

@@ -496,6 +496,41 @@ internal class ImeKeyRouter(private val service: XimeInputMethodService) {
     }
 
     /**
+     * 14 键 EN 逐字母拼选确认：清空当前 Rime 组合、直接上屏所拼英文单词，
+     * 并写入 `cyime_en_memory.txt`（C++ 侧实时感知文件变更，下次打 14 键立即命中与补全）。
+     */
+    internal fun commitMergedSpelledEnglish(word: String) {
+        val trimmed = word.trim()
+        if (trimmed.isEmpty()) return
+        postRimeJob(kind = "en_spell_commit") {
+            val accepted = withEditor { service.submitText(trimmed).accepted }
+            if (!accepted) return@postRimeJob
+            val rimeDir = com.kingzcheung.xime.settings.SchemaManager.getRimeDir(service)
+            val newlyLearned = com.kingzcheung.xime.settings.EnglishWordMemory.rememberExplicitWord(rimeDir, trimmed)
+            endQueuedComposition()
+            withEditor {
+                service.endComposingInputBox()
+                service.candidateState.value = service.candidateState.value.copy(
+                    inputText = "",
+                    preeditText = "",
+                    pendingEnglishText = "",
+                    candidates = emptyList(),
+                    candidateComments = emptyList(),
+                    associationCandidates = emptyList(),
+                    isComposing = false,
+                )
+                if (newlyLearned) {
+                    android.widget.Toast.makeText(
+                        service,
+                        "已加入英文词库：$trimmed",
+                        android.widget.Toast.LENGTH_SHORT,
+                    ).show()
+                }
+            }
+        }
+    }
+
+    /**
      * 英文词后面接着点的数字（Abc 上屏后点 1 2 3，2026-11-25 他问 Abc123 能不能记住）：光标前是「字母 + 数字」时连起来记进
      * 英文记忆，之后打 abc 由 lua/cyime_en_memory.lua 补全出 Abc123。只在记英文的键盘（26 键拼音、双拼、英文单词），
      * 无痕、密码框、键盘里的面板输入框不记。

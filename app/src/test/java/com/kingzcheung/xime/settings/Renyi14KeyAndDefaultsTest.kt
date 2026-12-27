@@ -53,4 +53,66 @@ class Renyi14KeyAndDefaultsTest {
         assertFalse(KeySlide.KEY_LETTERS in restored.keySlides[SlideKeyboard.MERGED])
         assertTrue(KeySlide.STROKE in restored.keySlides[SlideKeyboard.CHINESE_LETTERS])
     }
+
+    @Test fun defaultDarkModeFollowsSystem() {
+        assertEquals(2, SettingsPreferences.defaultDarkMode)
+    }
+
+    @Test fun mergedEnglishSpellSessionSpellsLinuxCommandsAndAutoAdvancesSingles() {
+        // TmUZ -> t, (auto m), u, x -> tmux
+        var s = MergedEnglishSpellSession.fromRawInput("TmUZ")
+        assertEquals(listOf('t', 'y'), s.currentChoices())
+        assertEquals("", s.resolved)
+        s = s.pickLetter('t')
+        // 'm' auto-advanced!
+        assertEquals("tm", s.resolved)
+        assertEquals(listOf('u', 'i'), s.currentChoices())
+        s = s.pickLetter('u')
+        assertEquals("tmu", s.resolved)
+        assertEquals(listOf('z', 'x'), s.currentChoices())
+        s = s.pickLetter('x')
+        assertTrue(s.isComplete)
+        assertEquals("tmux", s.resolved)
+        assertEquals(listOf("tmux", "Tmux", "TMUX"), s.commitCandidates())
+
+        // Backspace rewinds merged key 'zx' so user can re-pick 'z'
+        val rewound = s.backspace()!!
+        assertFalse(rewound.isComplete)
+        assertEquals("tmu", rewound.resolved)
+        assertEquals(listOf('z', 'x'), rewound.currentChoices())
+
+        // Append extra key 'as' after completing tmux -> tmuxs
+        val extended = s.appendKey("as")!!
+        assertFalse(extended.isComplete)
+        assertEquals(listOf('a', 's'), extended.currentChoices())
+        // Backspace removes newly appended unresolved key
+        val backToTmux = extended.backspace()!!
+        assertTrue(backToTmux.isComplete)
+        assertEquals("tmux", backToTmux.resolved)
+
+        // Toggle Aa for CamelCase (e.g. WireGuard)
+        var wg = MergedEnglishSpellSession.fromRawInput("QU").toggleUppercase()
+        assertEquals(listOf('Q', 'W'), wg.currentChoices())
+        wg = wg.pickLetter('W')
+        assertEquals(listOf('u', 'i'), wg.currentChoices())
+        wg = wg.pickLetter('i')
+        assertEquals("Wi", wg.resolved)
+    }
+
+    @Test fun explicitEnglishMemoryStoresShortLinuxCommands() {
+        val dir = java.nio.file.Files.createTempDirectory("renyi-en-mem").toFile()
+        try {
+            assertTrue(EnglishWordMemory.rememberExplicitWord(dir, "wg"))
+            assertTrue(EnglishWordMemory.rememberExplicitWord(dir, "tmux"))
+            assertTrue(EnglishWordMemory.rememberExplicitWord(dir, "rsync"))
+            // Duplicate same-case returns false
+            assertFalse(EnglishWordMemory.rememberExplicitWord(dir, "rsync"))
+            // Re-casing updates in place
+            assertTrue(EnglishWordMemory.rememberExplicitWord(dir, "TMUX"))
+            val lines = File(dir, EnglishWordMemory.FILE_NAME).readLines()
+            assertEquals(listOf("wg", "rsync", "TMUX"), lines)
+        } finally {
+            dir.deleteRecursively()
+        }
+    }
 }

@@ -46,6 +46,11 @@ internal object RenyiInputDefaults {
                 .putBoolean("renyi_0212_restore_stroke_assist", true)
                 .apply()
         }
+        // 默认改为「跟随系统」深浅色模式（白天自动浅色、夜间自动深色；随时可在「主题与外观 → 显示模式」手动选浅色/深色/跟随系统）。
+        if (!prefs.getBoolean("renyi_0214_follow_system_dark_mode", false)) {
+            SettingsPreferences.setDarkMode(context, 2)
+            prefs.edit().putBoolean("renyi_0214_follow_system_dark_mode", true).apply()
+        }
         if (prefs.getBoolean(MIGRATION, false)) return
         val slides = gestures(KeyboardInputPreferences.read(context)).keySlides
         val edit = prefs.edit()

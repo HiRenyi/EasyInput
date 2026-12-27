@@ -284,6 +284,10 @@ fun CandidateBar(
     auxCodeShown: Boolean = false,
     auxCodeOpen: Boolean = false,
     onAuxCode: (() -> Unit)? = null,
+    /** 14 键 EN 逐字母拼选模式入口与面板：词库里没有的新词（如 Linux 命令）可点 EN 逐字母拼选并自动记住。 */
+    englishSpellShown: Boolean = false,
+    onOpenEnglishSpell: (() -> Unit)? = null,
+    mergedEnglishSpellBar: (@Composable () -> Unit)? = null,
 ) {
     // 自动填充建议（密码框、账号框里密码管理器给的账号）在未开始输入时优先显示，不被 30 秒内复制过的旧剪贴板预览挡住；点「<」收起后仍可看到剪贴板或工具栏。
     // 例外：栏里是刚到或刚复制的验证码时验证码优先（见 verificationCodeFirst）。
@@ -687,6 +691,10 @@ fun CandidateBar(
             if (autofillRoomPx > 0) com.kingzcheung.xime.service.InlineSuggestionViews.chipMaxWidthPx = autofillRoomPx
         }
 
+        if (mergedEnglishSpellBar != null) {
+            mergedEnglishSpellBar()
+            return@Column
+        }
         if (autofillChips.isNotEmpty()) {
             AutofillSuggestionBar(autofillChips, protectedVisuals, callbacks, iconButtonContainer,
                 edgeSlot = edgeSlot, edgeCorner = edgeCorner)
@@ -1050,6 +1058,16 @@ fun CandidateBar(
             // 「经典」开了左右滑也照旧放 ▾/▴，滑只是多一种展开办法（11-23）。别的宿主（没有「<」时）右边放「清空」，这时不再放收起。
             val rightClearShown = !candidatePageExpanded && displayAssociation.isNotEmpty() &&
                 callbacks.onClearAssociation != null && callbacks.onCancelInput == null
+            if (englishSpellShown && onOpenEnglishSpell != null && state !is CandidateBarState.Idle) {
+                MergedEnglishBarChip(
+                    onClick = onOpenEnglishSpell,
+                    textColor = protectedVisuals.textColor,
+                    restingFill = edgeButtonFill,
+                    pressedFill = edgePressedFill,
+                    slotWidth = edgeSlot,
+                    cornerRadius = edgeCorner,
+                )
+            }
             if (auxCodeShown && onAuxCode != null && state !is CandidateBarState.Idle) {
                 AuxCodeBarChip(
                     opened = auxCodeOpen,
@@ -1095,6 +1113,40 @@ fun CandidateBar(
         }
         }
     }
+    }
+}
+
+@Composable
+private fun MergedEnglishBarChip(
+    onClick: () -> Unit,
+    textColor: Color,
+    restingFill: Color,
+    pressedFill: Color,
+    slotWidth: androidx.compose.ui.unit.Dp?,
+    cornerRadius: androidx.compose.ui.unit.Dp?,
+) {
+    val scale = LocalCandidateSizeFactor.current
+    KeyboardToolbarButton(
+        onClick = onClick,
+        background = pressedFill,
+        modifier = Modifier
+            .testTag("candidate-en-spell")
+            .semantics {
+                role = Role.Button
+                contentDescription = "逐字母拼选英文单词"
+            },
+        restingFill = restingFill,
+        slotWidth = slotWidth,
+        cornerRadius = cornerRadius,
+        continuousPill = true,
+    ) {
+        Text(
+            text = "EN",
+            color = textColor,
+            fontSize = (13f * scale).sp,
+            fontWeight = FontWeight.SemiBold,
+            maxLines = 1,
+        )
     }
 }
 

@@ -184,7 +184,7 @@ object SettingsPreferences {
 
     /** 默认显示模式，可从 xime.yaml 的 style.dark_mode 初始化。 */
     @JvmStatic
-    var defaultDarkMode: Int = 1
+    var defaultDarkMode: Int = 2
     
     const val KEY_SWIPE_UP_HINTS_ENABLED = "swipe_up_hints_enabled"
     const val KEY_SWIPE_DOWN_HINTS_ENABLED = "swipe_down_hints_enabled"

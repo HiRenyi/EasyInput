@@ -26,6 +26,30 @@ object EnglishWordMemory {
     internal fun isLearnable(text: String): Boolean =
         WORD.matches(text) && (text.any { it.isUpperCase() } || text.length >= 4)
 
+    /**
+     * Explicit user-spelled English word (e.g. from 14-key EN spell-pick mode): allows 2+ letter words including
+     * short lowercase Linux commands (`wg`, `rg`, `jq`, `sed`, `awk`, `tmux`, `rsync`, etc.).
+     * Returns true when the word was newly added or its casing changed.
+     */
+    @Synchronized
+    fun rememberExplicitWord(rimeDir: File, text: String): Boolean {
+        if (IncognitoState.active) return false
+        val trimmed = text.trim()
+        if (!STORED.matches(trimmed)) return false
+        undemote(rimeDir, trimmed)
+        val file = File(rimeDir, FILE_NAME)
+        return runCatching {
+            val lines = if (file.exists()) file.readLines().map { it.trim() }.filter { it.isNotEmpty() } else emptyList()
+            val exactAlready = lines.lastOrNull() == trimmed
+            val sameCaseExists = lines.any { it == trimmed }
+            if (exactAlready) return false
+            val withoutOldCasing = lines.filterNot { it.equals(trimmed, ignoreCase = true) }
+            val updated = (withoutOldCasing + trimmed).takeLast(MAX_WORDS)
+            write(file, updated)
+            !sameCaseExists
+        }.getOrDefault(false)
+    }
+
     @Synchronized
     fun remember(rimeDir: File, text: String) {
         if (IncognitoState.active) return

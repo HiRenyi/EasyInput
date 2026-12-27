@@ -83,6 +83,8 @@ data class KeyboardCallbacks(
     val onJapaneseKanaAction: ((JapaneseKanaAction) -> Unit)? = null,
     /** Explicit symbol categories commit the chosen glyph without width conversion. */
     val onCommitExactText: ((String) -> Unit)? = null,
+    /** 14 键 EN 逐字母拼词确认：清空当前 Rime 组合、上屏该英文词，并写入个人英文记忆词库。 */
+    val onCommitLearnedEnglishWord: ((String) -> Unit)? = null,
     val onDeleteKaomoji: ((String?) -> String?)? = null,
     /** Create a gesture-local editor; its argument is the net number of characters to remove
      *  before the caret, or minus the number to remove after it (right swipe = forward delete). */
