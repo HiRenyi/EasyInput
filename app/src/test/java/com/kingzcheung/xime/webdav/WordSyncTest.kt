@@ -72,4 +72,52 @@ class WordSyncTest {
         val records = listOf(WordSync.snapshot(entries))
         assertEquals(records, PortableUserDb.validate(records))
     }
+
+    @Test fun allowedSyncUrlAcceptsHttpsAndPrivateWireGuardHttpOnly() {
+        assertTrue(WordSync.isAllowedSyncUrl("https://dav.jianguoyun.com/dav/"))
+        assertTrue(WordSync.isAllowedSyncUrl("http://10.0.0.2:8080/dav"))
+        assertTrue(WordSync.isAllowedSyncUrl("http://10.10.0.5:8080/dav"))
+        assertTrue(WordSync.isAllowedSyncUrl("http://192.168.1.10:8080/dav"))
+        assertTrue(WordSync.isAllowedSyncUrl("http://172.16.0.5:8080/dav"))
+        assertTrue(WordSync.isAllowedSyncUrl("http://127.0.0.1:8080/dav"))
+        assertFalse(WordSync.isAllowedSyncUrl("http://example.com/dav"))
+        assertFalse(WordSync.isAllowedSyncUrl("http://8.8.8.8:8080/dav"))
+        assertFalse(WordSync.isAllowedSyncUrl("ftp://10.0.0.2/dav"))
+    }
+
+    @Test fun wordListReconcileMergesEnglishAndHotwordsWithCasePreference() {
+        var listCloud: ByteArray? = null
+        var listVer = 0
+        fun readList(): DavResponse = listCloud?.let { DavResponse(200, it, "\"$listVer\"") }
+            ?: DavResponse(404, byteArrayOf(), null)
+        fun putList(data: ByteArray, headers: Map<String, String>): DavResponse {
+            assertEquals(if (listCloud == null) mapOf("If-None-Match" to "*") else mapOf("If-Match" to "\"$listVer\""), headers)
+            listCloud = data
+            listVer++
+            return DavResponse(201, byteArrayOf(), null)
+        }
+
+        val first = WordSync.reconcileWordList(
+            listOf("wireguard", "tmux"), WordSync.HEADER_ENGLISH, WordSync.MAGIC_ENGLISH, phrase, ::readList, ::putList,
+        )
+        assertEquals(2, first.total)
+        assertEquals(2, first.uploaded)
+        assertFalse(listCloud!!.decodeToString().contains("tmux"))
+
+        // Second device brings capitalized WireGuard and new rsync; receives tmux
+        val second = WordSync.reconcileWordList(
+            listOf("WireGuard", "rsync"), WordSync.HEADER_ENGLISH, WordSync.MAGIC_ENGLISH, phrase, ::readList, ::putList,
+        )
+        assertEquals(3, second.total)
+        assertEquals(2, second.uploaded)
+        assertEquals(listOf("tmux"), second.incoming)
+
+        // First device re-syncs: gets WireGuard (improved casing) and rsync, uploads nothing
+        val back = WordSync.reconcileWordList(
+            listOf("wireguard", "tmux"), WordSync.HEADER_ENGLISH, WordSync.MAGIC_ENGLISH, phrase, ::readList, ::putList,
+        )
+        assertEquals(3, back.total)
+        assertEquals(0, back.uploaded)
+        assertEquals(setOf("WireGuard", "rsync"), back.incoming.toSet())
+    }
 }

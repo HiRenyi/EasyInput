@@ -507,6 +507,8 @@ internal class ImeKeyRouter(private val service: XimeInputMethodService) {
             if (!accepted) return@postRimeJob
             val rimeDir = com.kingzcheung.xime.settings.SchemaManager.getRimeDir(service)
             val newlyLearned = com.kingzcheung.xime.settings.EnglishWordMemory.rememberExplicitWord(rimeDir, trimmed)
+            // 自学习的新英文词同步喂给火山个人热词，语音/气声口述也能一次听对。
+            com.kingzcheung.xime.speech.OnlineSpeechApi.mergePersonalHotwords(service, listOf(trimmed))
             endQueuedComposition()
             withEditor {
                 service.endComposingInputBox()

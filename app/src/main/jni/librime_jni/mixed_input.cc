@@ -12,6 +12,7 @@
 #include <limits>
 #include <map>
 #include <memory>
+#include <mutex>
 #include <regex>
 #include <set>
 #include <string_view>
@@ -114,9 +115,11 @@ class Lexicon {
     return lexicon;
   }
   void EnsureLoaded() {
+    std::lock_guard<std::mutex> lock(mu_);
     // Word tables of the deployed set in use (RimePaths.active), never the files being edited.
     const std::string shared = Service::instance().deployer().shared_data_dir.string();
     if (loaded_ && shared == shared_) return;
+    if (shared.empty()) return;
     shared_ = shared;
     loaded_ = true;
     nodes_.assign(1, Node());
@@ -228,6 +231,7 @@ class Lexicon {
     nodes_[node].words.push_back(index);
   }
 
+  std::mutex mu_;
   bool loaded_ = false;
   std::string shared_;
   std::vector<Node> nodes_;
@@ -1597,6 +1601,10 @@ void RegisterMixedInput() {
   auto& r = Registry::instance();
   r.Register("cyime_mixed_input", new Component<MixedTranslator>());
   r.Register("cyime_mixed_order", new Component<MixedOrder>());
+}
+
+void PrewarmMixedLexicon() {
+  Lexicon::Get().EnsureLoaded();
 }
 
 }  // namespace cyime

@@ -29,6 +29,7 @@ object WebDav {
     const val KEY_USER = "user"
     const val KEY_PASSWORD = "password"
     const val KEY_FOLDER = "folder"
+    const val KEY_SYNC_PHRASE = "sync_phrase"
     const val DEFAULT_FOLDER = "CyIME"
     /** 坚果云：账号是登录邮箱，密码要在网页「安全选项 → 第三方应用管理」里生成应用密码。 */
     const val JIANGUOYUN_URL = "https://dav.jianguoyun.com/dav/"
@@ -50,6 +51,19 @@ object WebDav {
         prefs(context).edit().putString(KEY_URL, config.url.trim()).putString(KEY_USER, config.user.trim())
             .putString(KEY_PASSWORD, if (config.password.isEmpty()) "" else SecureValueCipher.encrypt(config.password))
             .putString(KEY_FOLDER, config.folder.trim()).apply()
+    }
+
+    /** 端到端词库同步口令：用 AndroidKeyStore 加密存在本机，方便一键同步，不进任何备份包。 */
+    fun syncPhrase(context: Context): String =
+        prefs(context).getString(KEY_SYNC_PHRASE, null)
+            ?.takeIf { it.isNotEmpty() }
+            ?.let(SecureValueCipher::decrypt)
+            .orEmpty()
+
+    fun saveSyncPhrase(context: Context, phrase: String) {
+        prefs(context).edit()
+            .putString(KEY_SYNC_PHRASE, if (phrase.isEmpty()) "" else SecureValueCipher.encrypt(phrase))
+            .apply()
     }
 
     /** 只看地址，不解密码。 */

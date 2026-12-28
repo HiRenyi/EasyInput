@@ -26,6 +26,7 @@ namespace cyime {
 double MixedTextLogProb(const T9NgramModel* model, const std::string& text);
 
 void RegisterMixedInput();
+void PrewarmMixedLexicon();
 
 }  // namespace cyime
 

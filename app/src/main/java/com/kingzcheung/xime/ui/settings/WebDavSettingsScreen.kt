@@ -67,7 +67,16 @@ fun WebDavSettingsContent(onBack: () -> Unit) {
     var folder by remember { mutableStateOf(saved.folder.ifBlank { WebDav.DEFAULT_FOLDER }) }
     var configured by remember { mutableStateOf(saved.configured) }
     var syncMessage by remember { mutableStateOf<String?>(null) }
-    var syncPhrase by remember { mutableStateOf("") }
+    var syncPhrase by remember { mutableStateOf(WebDav.syncPhrase(context)) }
+    val syncImport = androidx.activity.compose.rememberLauncherForActivityResult(
+        androidx.activity.result.contract.ActivityResultContracts.OpenDocument()
+    ) { uri ->
+        if (uri != null) {
+            context.startActivity(android.content.Intent(context,
+                com.kingzcheung.xime.webdav.RenyiSyncSetup::class.java).setData(uri)
+                .addFlags(android.content.Intent.FLAG_GRANT_READ_URI_PERMISSION))
+        }
+    }
     var includePersonal by remember { mutableStateOf(BackupChoices.includePersonal(context)) }
     var includeClipboardHistory by remember { mutableStateOf(BackupChoices.includeClipboardHistory(context)) }
     var busy by remember { mutableStateOf<String?>(null) }
@@ -160,8 +169,9 @@ fun WebDavSettingsContent(onBack: () -> Unit) {
         ) {
             SettingsSection(title = "服务器", content = {
                 Column(Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Text("坚果云：地址填 ${WebDav.JIANGUOYUN_URL}，账号是登录邮箱，密码在坚果云网页「账户信息 › 安全选项 › 第三方应用管理」里生成，不是登录密码。",
+                    Text("坚果云：地址填 ${WebDav.JIANGUOYUN_URL}，账号是登录邮箱，密码在坚果云网页「账户信息 › 安全选项 › 第三方应用管理」里生成，不是登录密码。内网 / WireGuard 自建 WebDAV 也支持 http:// 私有地址。",
                         style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    TextButton(onClick = { syncImport.launch(arrayOf("*/*")) }) { Text("从 Termux 导入云同步配置") }
                     OutlinedTextField(url, { url = it }, Modifier.fillMaxWidth().testTag("webdav-url"),
                         label = { Text("服务器地址") }, singleLine = true,
                         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri))
@@ -191,10 +201,10 @@ fun WebDavSettingsContent(onBack: () -> Unit) {
                 }
             })
 
-            SettingsSection(title = "中文选词双向同步", content = {
+            SettingsSection(title = "个人词库双向同步", content = {
                 Column(Modifier.settingsSearchAnchor("中文选词双向同步").fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Text("先在两台手机保存同一个 HTTPS WebDAV 目录。每次手动同步，合并 2–6 字中文拼音词和选用次数，同词取较高次数。可能包含人名或短句。仅合并，不同步删除。")
-                    Text("请单独设置同步口令，两端输入相同口令。口令不保存，遗忘后无法解开云端文件。",
+                    Text("端到端加密双向合并中文个人词库（2–6 字及词频）、EN 自学习英文词与火山个人热词，同词取较高词频。支持 HTTPS 网盘或内网 / WireGuard 私有 HTTP WebDAV。")
+                    Text("同步口令在首次同步成功后会以系统密钥库加密缓存在本机，后续只需一键同步；不同设备填相同口令即可互通。",
                         style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                     OutlinedTextField(syncPhrase, { if (it.length <= 256) syncPhrase = it },
                         Modifier.fillMaxWidth().testTag("word-sync-phrase"), singleLine = true,
@@ -202,13 +212,13 @@ fun WebDavSettingsContent(onBack: () -> Unit) {
                         visualTransformation = PasswordVisualTransformation(),
                         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password))
                     val current = WebDav.Config(url.trim(), user.trim(), password, folder.trim().ifBlank { WebDav.DEFAULT_FOLDER })
-                    Button(enabled = busy == null && syncPhrase.length >= 12 && current.url.startsWith("https://"),
+                    Button(enabled = busy == null && syncPhrase.length >= 12 &&
+                        com.kingzcheung.xime.webdav.WordSync.isAllowedSyncUrl(current.url),
                         onClick = {
                             if (current != WebDav.config(context)) {
                                 syncMessage = "请先保存并测试当前服务器"
                             } else {
                                 val phrase = syncPhrase.toCharArray()
-                                syncPhrase = ""
                                 syncMessage = null
                                 run("word-sync") {
                                     syncMessage = withContext(Dispatchers.IO) {
@@ -217,7 +227,7 @@ fun WebDavSettingsContent(onBack: () -> Unit) {
                                     ""
                                 }
                             }
-                        }) { Text(if (busy == "word-sync") "正在合并…" else "加密并双向同步") }
+                        }) { Text(if (busy == "word-sync") "正在同步…" else "一键双向同步词库") }
                     syncMessage?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.primary) }
                 }
             })

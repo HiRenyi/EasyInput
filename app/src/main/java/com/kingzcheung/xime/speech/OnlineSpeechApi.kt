@@ -308,6 +308,39 @@ object OnlineSpeechApi {
         prefs(context)?.edit()?.putString("personal_hotwords", value)?.apply()
     }
 
+    /**
+     * Merge newly learned English words or synced terms into Volcengine personal hotwords.
+     * Case-insensitive dedup; prefers explicit capitalization (e.g. WireGuard over wireguard).
+     */
+    @Synchronized
+    fun mergePersonalHotwords(context: Context, incoming: Iterable<String>): Int {
+        val existing = PersonalHotwords.words(personalHotwords(context))
+        val byLower = LinkedHashMap<String, String>()
+        for (w in existing) {
+            byLower[w.lowercase()] = w
+        }
+        var added = 0
+        for (raw in incoming) {
+            val w = raw.trim()
+            if (w.length < 2 || w.length > 40 || '\n' in w || '\t' in w) continue
+            val key = w.lowercase()
+            val prev = byLower[key]
+            if (prev == null) {
+                if (byLower.size < 5000) {
+                    byLower[key] = w
+                    added++
+                }
+            } else if (prev == key && w != key) {
+                byLower[key] = w
+                added++
+            }
+        }
+        if (added > 0) {
+            savePersonalHotwords(context, byLower.values.joinToString("\n"))
+        }
+        return added
+    }
+
     internal fun liveSession(context: Context, onPartial: (String) -> Unit): VolcengineSpeechApi.LiveSession? {
         val config = runtimeConfig(context)
         if (config.bodyTemplate.isNotBlank() || config.apiKey.isBlank() || !config.apiKey.all { it in '!'..'~' } || !VolcengineSpeechApi.isLive(config.baseUrl)) return null

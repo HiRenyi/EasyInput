@@ -20,6 +20,7 @@
 #include <opencc/Converter.hpp>
 #include "candidate_learning.h"
 #include "candidate_policy.h"
+#include "mixed_input.h"
 #include "candidate_pins.h"
 #include "emoji_limit.h"
 #include "portable_user_db.h"
@@ -4768,6 +4769,11 @@ Java_com_kingzcheung_xime_rime_RimeEngine_nativeInstallSignalHandler(
     g_signal_handler_installed = true;
     LOGI("native crash signal handler installed, log: %s", log_path.c_str());
     env->ReleaseStringUTFChars(user_data_dir, user_dir);
+}
+
+JNIEXPORT void JNICALL
+Java_com_kingzcheung_xime_rime_RimeEngine_nativePrewarmMixedLexicon(JNIEnv*, jobject) {
+    cyime::PrewarmMixedLexicon();
 }
 
 } // extern "C"

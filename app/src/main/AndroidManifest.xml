@@ -89,6 +89,10 @@
             android:exported="true" android:excludeFromRecents="true"
             android:theme="@android:style/Theme.Material.Dialog.NoActionBar" />
 
+        <activity android:name="com.kingzcheung.xime.webdav.RenyiSyncSetup"
+            android:exported="true" android:excludeFromRecents="true"
+            android:theme="@android:style/Theme.Material.Dialog.NoActionBar" />
+
         <activity android:name="com.kingzcheung.xime.clipboard.ImageAccessActivity"
             android:exported="false" android:excludeFromRecents="true" android:taskAffinity=""
             android:theme="@android:style/Theme.Translucent.NoTitleBar" />

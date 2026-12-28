@@ -587,6 +587,14 @@ class RimeEngine {
                         // startup 只初始化引擎，不创建 session
                         // session 在第一次使用时延迟创建（ensureSession）
                         // 部署在后台异步运行，不阻塞
+                        // 后台预热 2.3 万词英文混输词典 Trie，消除解锁后首键加载卡顿。
+                        Thread({
+                            runCatching { nativePrewarmMixedLexicon() }
+                        }, "cyime-lexicon-prewarm").apply {
+                            isDaemon = true
+                            priority = Thread.MIN_PRIORITY
+                            start()
+                        }
 
                         notifyDeploymentStatus(false, "")
                     } catch (e: Exception) {
@@ -1859,6 +1867,7 @@ class RimeEngine {
 
     // Native 方法声明
     private external fun nativeInitialize(userDataDir: String, sharedDataDir: String)
+    private external fun nativePrewarmMixedLexicon()
     /** 方案 Lua 看到的平台版本（万象输入统计「平台：CyIME 1.16.0」），在 [nativeInitialize] 之前设。 */
     private external fun nativeSetDistributionVersion(version: String)
     private external fun nativeInstallSignalHandler(userDataDir: String)

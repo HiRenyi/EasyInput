@@ -15,7 +15,7 @@ object EnglishWordMemory {
      * instead; picking one again, or typing it with Enter, takes it off this list. Lowercase, one per line.
      */
     const val DEMOTED_FILE_NAME = "cyime_en_demoted.txt"
-    private const val MAX_WORDS = 2000
+    private const val MAX_WORDS = 5000
     private val WORD = Regex("[A-Za-z]{2,40}")
     /** What the file holds: a word, or a word with the digits typed right after it (Abc123, 2026-11-25). */
     private val STORED = Regex("[A-Za-z]{2,40}[0-9]{0,12}")
@@ -173,6 +173,60 @@ object EnglishWordMemory {
             write(file, compact(kept))
             true
         }.getOrDefault(false)
+    }
+
+    /** Read all stored English words (trimmed, deduplicated case-insensitively). */
+    @Synchronized
+    fun readAll(rimeDir: File): List<String> {
+        val file = File(rimeDir, FILE_NAME)
+        if (!file.exists()) return emptyList()
+        return runCatching {
+            val seen = LinkedHashMap<String, String>()
+            for (raw in file.readLines()) {
+                val w = raw.trim()
+                if (!STORED.matches(w)) continue
+                seen[w.lowercase()] = w
+            }
+            seen.values.toList()
+        }.getOrDefault(emptyList())
+    }
+
+    /**
+     * Merge external English words (e.g. from cloud sync) into `cyime_en_memory.txt`.
+     * Returns the count of newly added or casing-improved entries.
+     */
+    @Synchronized
+    fun mergeWords(rimeDir: File, incoming: Iterable<String>): Int {
+        val file = File(rimeDir, FILE_NAME)
+        return runCatching {
+            val existing = LinkedHashMap<String, String>()
+            if (file.exists()) {
+                for (raw in file.readLines()) {
+                    val w = raw.trim()
+                    if (!STORED.matches(w)) continue
+                    existing[w.lowercase()] = w
+                }
+            }
+            var changed = 0
+            for (raw in incoming) {
+                val w = raw.trim()
+                if (!STORED.matches(w)) continue
+                val key = w.lowercase()
+                val prev = existing[key]
+                if (prev == null) {
+                    existing[key] = w
+                    changed++
+                } else if (prev == key && w != key) {
+                    existing[key] = w
+                    changed++
+                }
+            }
+            if (changed > 0) {
+                file.parentFile?.mkdirs()
+                write(file, existing.values.toList().takeLast(MAX_WORDS))
+            }
+            changed
+        }.getOrDefault(0)
     }
 
     /** Latest spelling of each word last, at most [MAX_WORDS]. */
