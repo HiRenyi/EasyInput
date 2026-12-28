@@ -19,6 +19,7 @@ import com.kingzcheung.xime.service.QuickSendFormEditTextHolder
 import androidx.compose.animation.core.MutableTransitionState
 import androidx.compose.animation.core.animate
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
@@ -41,6 +42,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Close
@@ -77,6 +79,8 @@ import androidx.compose.runtime.snapshotFlow
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -2168,13 +2172,8 @@ fun KeyboardView(
                     onHapticFeedback?.invoke()
                     callbacks.onKeyPress(com.kingzcheung.xime.service.AuxCodeController.KEY, false)
                 },
-                englishSpellShown = englishSpellSession == null &&
-                    mergedEnglishLayout &&
-                    cs.isComposing &&
-                    cs.inputText.isNotEmpty() &&
-                    !strokeActive &&
-                    sentenceEdit == null &&
-                    !candidatePageExpanded,
+                // EN 逐字母拼选只在展开下拉候选页左栏提供，不占用单行候选条宝贵宽度。
+                englishSpellShown = false,
                 onOpenEnglishSpell = {
                     onHapticFeedback?.invoke()
                     openEnglishSpellSession(cs.inputText)
@@ -3334,10 +3333,10 @@ fun KeyboardView(
             val isLandscapeBottom = configuration.orientation == Configuration.ORIENTATION_LANDSCAPE
         }
 
-        // 下面三块盖在键盘上的提示（语音没起来、方案还在加载、正在加载词库）各自是单独的函数：写在这个大 lambda 里
+        // 下面三块盖在键盘上的提示（语音状态信号灯、方案还在加载、正在加载词库）各自是单独的函数：写在这个大 lambda 里
         // 它在正式包里会超过 256 个寄存器，R8 会写错指令（见 proguard-rules.pro）。
-        (state.voiceNotice ?: voiceSourceHint(state.voiceRecognitionState, state.isVoiceMode))?.let { notice ->
-            KeyboardVoiceNoticeLayer(notice, keyTextColor, keyboardBgColor, keyboardContext)
+        resolveVoiceSignalLight(state.voiceNotice, state.voiceRecognitionState, state.isVoiceMode)?.let { light ->
+            KeyboardVoiceSignalLayer(light, state.voiceNotice, keyboardBgColor, keyboardContext)
         }
         state.forgetUndoMessage?.let { message ->
             KeyboardForgetUndoLayer(
@@ -4404,34 +4403,73 @@ private fun KeyboardBottomRowHost(
     }
 }
 
-/** 语音没起来时盖在键盘顶上的一行提示；原因是模型没下载或坏了时点它直接打开 设置 → 语音转文本（11-25 用户）。 */
-@Composable
-internal fun voiceSourceHint(state: com.kingzcheung.xime.speech.RecognitionState, inVoiceMode: Boolean): String? {
-    if (state != com.kingzcheung.xime.speech.RecognitionState.LISTENING &&
-        !(state == com.kingzcheung.xime.speech.RecognitionState.PROCESSING && inVoiceMode)) return null
-    return when (val label = com.kingzcheung.xime.speech.RenyiVoiceIndicator.label.value) {
-        "火山连接中" -> "火山引擎 · 等待返回文字"
-        "火山实时" -> "火山引擎 · 已收到实时字幕"
-        "本地识别" -> "本地模型 · 正在识别"
-        "本地补识别" -> "在线未定稿 · 正在尝试本地识别"
-        else -> "语音输入 · $label"
+/** 语音转写状态信号灯：绿=实时联通/定稿完成，黄=连接准备/本地兜底，红=异常或未配置。 */
+internal enum class VoiceSignalLight { GREEN, YELLOW, RED }
+
+internal fun resolveVoiceSignalLight(
+    voiceNotice: String?,
+    state: com.kingzcheung.xime.speech.RecognitionState,
+    inVoiceMode: Boolean,
+    indicatorLabel: String = com.kingzcheung.xime.speech.RenyiVoiceIndicator.label.value,
+): VoiceSignalLight? {
+    val notice = voiceNotice?.takeIf { it.isNotBlank() }
+    if (notice != null) {
+        return when (notice) {
+            com.kingzcheung.xime.speech.VoiceSource.VOLC_FINAL.title,
+            com.kingzcheung.xime.speech.VoiceSource.ONLINE.title,
+            com.kingzcheung.xime.speech.VoiceSource.LOCAL.title -> VoiceSignalLight.GREEN
+            com.kingzcheung.xime.speech.VoiceSource.VOLC_PREVIEW.title,
+            com.kingzcheung.xime.speech.VoiceSource.VOLC_FALLBACK.title,
+            com.kingzcheung.xime.speech.VoiceSource.ONLINE_PREVIEW.title,
+            com.kingzcheung.xime.speech.VoiceSource.FALLBACK.title -> VoiceSignalLight.YELLOW
+            else -> VoiceSignalLight.RED
+        }
+    }
+    if (state == com.kingzcheung.xime.speech.RecognitionState.ERROR) {
+        return VoiceSignalLight.RED
+    }
+    val active = state == com.kingzcheung.xime.speech.RecognitionState.LISTENING ||
+        (state == com.kingzcheung.xime.speech.RecognitionState.PROCESSING && inVoiceMode)
+    if (!active) return null
+    return when (indicatorLabel) {
+        "火山实时" -> VoiceSignalLight.GREEN
+        else -> VoiceSignalLight.YELLOW
     }
 }
 
+/** 键盘右上角极简红/黄/绿语音信号灯：绝不遮挡候选条文字；仅当缺失配置需要进设置时红灯可点击跳转。 */
 @Composable
-private fun androidx.compose.foundation.layout.BoxScope.KeyboardVoiceNoticeLayer(
-    notice: String, keyTextColor: Color, keyboardBgColor: Color, keyboardContext: android.content.Context,
+private fun androidx.compose.foundation.layout.BoxScope.KeyboardVoiceSignalLayer(
+    light: VoiceSignalLight,
+    voiceNotice: String?,
+    keyboardBgColor: Color,
+    keyboardContext: android.content.Context,
 ) {
-    val opensSettings = com.kingzcheung.xime.speech.SpeechStartProblems.opensSettings(notice)
-    Box(Modifier.matchParentSize().then(Modifier.zIndex(21f)), contentAlignment = Alignment.TopCenter) {
-        Text(notice, color = keyTextColor, fontSize = 13.sp, maxLines = 3,
-            modifier = Modifier.padding(8.dp).background(keyboardBgColor.copy(alpha = 0.95f), RoundedCornerShape(8.dp))
+    val opensSettings = voiceNotice != null && com.kingzcheung.xime.speech.SpeechStartProblems.opensSettings(voiceNotice)
+    val dotColor = when (light) {
+        VoiceSignalLight.GREEN -> Color(0xFF34C759)
+        VoiceSignalLight.YELLOW -> Color(0xFFF5A623)
+        VoiceSignalLight.RED -> Color(0xFFFF3B30)
+    }
+    val desc = when (light) {
+        VoiceSignalLight.GREEN -> "语音转写已联通"
+        VoiceSignalLight.YELLOW -> "语音转写连接或处理中"
+        VoiceSignalLight.RED -> voiceNotice ?: "语音转写异常"
+    }
+    Box(Modifier.matchParentSize().then(Modifier.zIndex(21f)), contentAlignment = Alignment.TopEnd) {
+        Box(
+            Modifier
+                .padding(top = 4.dp, end = 5.dp)
+                .size(10.dp)
+                .background(dotColor, CircleShape)
+                .border(1.5.dp, keyboardBgColor.copy(alpha = 0.85f), CircleShape)
                 .then(if (opensSettings) Modifier.clickable {
                     keyboardContext.startActivity(com.kingzcheung.xime.service.settingsActivityIntent(keyboardContext,
                         com.kingzcheung.xime.ui.settings.SettingsRoutes.SpeechToText))
                 } else Modifier)
-                .padding(horizontal = 12.dp, vertical = 6.dp).testTag("voice-notice"),
-            textDecoration = if (opensSettings) androidx.compose.ui.text.style.TextDecoration.Underline else null)
+                .semantics { contentDescription = desc }
+                .testTag("voice-signal-dot")
+        )
     }
 }
 

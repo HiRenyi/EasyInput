@@ -216,4 +216,69 @@ class Renyi14KeyAndDefaultsTest {
         assertEquals("：", edited.swipeUp!!.value)
         assertEquals("&", edited.swipeDown!!.value)
     }
+
+    @Test fun voiceSignalLightMapsLiveFinishAndErrorWithoutBlockingCandidates() {
+        // Idle -> no dot
+        assertEquals(
+            null,
+            com.kingzcheung.xime.ui.keyboard.resolveVoiceSignalLight(
+                voiceNotice = null,
+                state = com.kingzcheung.xime.speech.RecognitionState.IDLE,
+                inVoiceMode = false,
+                indicatorLabel = "准备中",
+            ),
+        )
+        // Listening & connecting -> Yellow; live Volcengine stream -> Green
+        assertEquals(
+            com.kingzcheung.xime.ui.keyboard.VoiceSignalLight.YELLOW,
+            com.kingzcheung.xime.ui.keyboard.resolveVoiceSignalLight(
+                voiceNotice = null,
+                state = com.kingzcheung.xime.speech.RecognitionState.LISTENING,
+                inVoiceMode = true,
+                indicatorLabel = "火山连接中",
+            ),
+        )
+        assertEquals(
+            com.kingzcheung.xime.ui.keyboard.VoiceSignalLight.GREEN,
+            com.kingzcheung.xime.ui.keyboard.resolveVoiceSignalLight(
+                voiceNotice = null,
+                state = com.kingzcheung.xime.speech.RecognitionState.LISTENING,
+                inVoiceMode = true,
+                indicatorLabel = "火山实时",
+            ),
+        )
+        // Finished notices: final -> Green, preview/fallback -> Yellow, error -> Red
+        assertEquals(
+            com.kingzcheung.xime.ui.keyboard.VoiceSignalLight.GREEN,
+            com.kingzcheung.xime.ui.keyboard.resolveVoiceSignalLight(
+                voiceNotice = com.kingzcheung.xime.speech.VoiceSource.VOLC_FINAL.title,
+                state = com.kingzcheung.xime.speech.RecognitionState.IDLE,
+                inVoiceMode = false,
+            ),
+        )
+        assertEquals(
+            com.kingzcheung.xime.ui.keyboard.VoiceSignalLight.YELLOW,
+            com.kingzcheung.xime.ui.keyboard.resolveVoiceSignalLight(
+                voiceNotice = com.kingzcheung.xime.speech.VoiceSource.VOLC_PREVIEW.title,
+                state = com.kingzcheung.xime.speech.RecognitionState.IDLE,
+                inVoiceMode = false,
+            ),
+        )
+        assertEquals(
+            com.kingzcheung.xime.ui.keyboard.VoiceSignalLight.RED,
+            com.kingzcheung.xime.ui.keyboard.resolveVoiceSignalLight(
+                voiceNotice = "请允许麦克风权限",
+                state = com.kingzcheung.xime.speech.RecognitionState.IDLE,
+                inVoiceMode = false,
+            ),
+        )
+        assertEquals(
+            com.kingzcheung.xime.ui.keyboard.VoiceSignalLight.RED,
+            com.kingzcheung.xime.ui.keyboard.resolveVoiceSignalLight(
+                voiceNotice = null,
+                state = com.kingzcheung.xime.speech.RecognitionState.ERROR,
+                inVoiceMode = true,
+            ),
+        )
+    }
 }
