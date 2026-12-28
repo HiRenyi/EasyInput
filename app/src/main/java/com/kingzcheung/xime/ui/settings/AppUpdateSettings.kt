@@ -234,7 +234,7 @@ private fun AppUpdateNotesDialog(release: AppRelease, onUpdate: () -> Unit, onLa
     val notes = release.notes
     AlertDialog(
         onDismissRequest = onLater,
-        title = { Text("CyIME ${release.version} 可以更新") },
+        title = { Text("EasyInput ${release.version} 可以更新") },
         text = {
             Column(
                 modifier = Modifier.heightIn(max = 440.dp).verticalScroll(rememberScrollState()),
@@ -289,7 +289,7 @@ internal fun AppUpdateHomeNotice(state: AppUpdateState, release: AppRelease, onS
     SettingsSection(title = "版本更新") {
         SettingsItem(
             icon = Icons.TwoTone.SystemUpdate,
-            title = "CyIME ${release.version} 可以更新",
+            title = "EasyInput ${release.version} 可以更新",
             subtitle = subtitle,
             status = "新版本",
             statusTone = SettingsStatusTone.OK,

@@ -27,7 +27,7 @@ object InstallIntegrity {
         "e0d419cbfc7715e0be5bd98e7e5a26ab7d147a67b15d0961797197e6c76c05e2",
     )
 
-    const val DOWNLOAD_URL = "https://github.com/Cyletix/CyIME/releases"
+    const val DOWNLOAD_URL = "https://github.com/HiRenyi/EasyInput/releases"
 
     enum class Result {
         /** 作者签名。 */
@@ -46,7 +46,9 @@ object InstallIntegrity {
     /** 第一次调用要读包信息，放后台线程；之后直接返回缓存。 */
     fun check(context: Context): Result {
         cached?.let { return it }
-        val result = if (BuildConfig.DEBUG) Result.SKIPPED else readSigners(context).let { signers ->
+        // 独立包名分支（EasyInput / com.renyi.personalime）不套用上游 CyIME 的官方证书校验，避免误报「非官方安装包」。
+        val result = if (BuildConfig.DEBUG || BuildConfig.APPLICATION_ID != "com.cyletix.cyime") Result.SKIPPED
+        else readSigners(context).let { signers ->
             if (signers == null) Result.UNKNOWN else classify(signers.first, signers.second)
         }
         cached = result

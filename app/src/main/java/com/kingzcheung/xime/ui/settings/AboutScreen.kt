@@ -217,14 +217,14 @@ fun AboutContent(
                         horizontalAlignment = Alignment.CenterHorizontally
                     ) {
                         Text(
-                            text = "CyIME",
-                            fontSize = 28.sp,
+                            text = "EasyInput（任易输入法）",
+                            fontSize = 26.sp,
                             fontWeight = FontWeight.Bold,
                             color = MaterialTheme.colorScheme.primary
                         )
                         Spacer(modifier = Modifier.height(4.dp))
                         Text(
-                            text = "Cyletix 维护开发的开源输入法。支持全拼、双拼、九键、十四键与自建合并键，以及五笔、仓颉、注音、日语、英文与拆字；提供本地手写、滑行输入、离线语音识别、拍照识字与实时字幕。核心打字与本地模型完全离线运行，在线语音、文本校正、翻译、剪贴板跨设备同步与更新检查仅在主动开启或触发时联网。基于 Rime 引擎，遵循 GNU GPLv3 开源协议。",
+                            text = "基于开源项目 CyIME（Cyletix）与 Rime 引擎深度定制的开源输入法（GNU GPLv3）。重点增强实体全键盘（Unihertz Titan 2 等）、14 键 / 合并键中英混输与 EN 逐字母自学习、夜间气声语音增强、火山引擎流式语音及跨设备端到端加密云词库同步。核心打字与本地模型完全离线运行，在线语音与云端词库同步仅在主动配置后联网。",
                             fontSize = 13.sp,
                             lineHeight = 19.sp,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
@@ -245,8 +245,7 @@ fun AboutContent(
                         Row(
                             modifier = Modifier
                                 .fillMaxWidth()
-                                // 国内打开魔搭上的同一份安装包，海外打开 GitHub 发布页。
-                                .clickable { uriHandler.openUri(AppUpdateCatalog.releasesPage(DownloadMirrors.prefersDomestic(context))) },
+                                .clickable { uriHandler.openUri(AppUpdateCatalog.RELEASES_PAGE) },
                             horizontalArrangement = Arrangement.Center,
                             verticalAlignment = Alignment.CenterVertically
                         ) {
@@ -269,9 +268,9 @@ fun AboutContent(
             SettingsSection(title = "项目与开源") {
                 AboutSettingsRow(
                     icon = Icons.TwoTone.Code,
-                    title = "开源仓库",
-                    subtitle = "github.com/Cyletix/CyIME",
-                    onClick = { uriHandler.openUri("https://github.com/Cyletix/CyIME") },
+                    title = "开源仓库（EasyInput）",
+                    subtitle = "github.com/HiRenyi/EasyInput",
+                    onClick = { uriHandler.openUri("https://github.com/HiRenyi/EasyInput") },
                     trailing = {
                         Icon(
                             imageVector = Icons.AutoMirrored.Filled.OpenInNew,
@@ -289,8 +288,8 @@ fun AboutContent(
                 AboutSettingsRow(
                     icon = Icons.TwoTone.BugReport,
                     title = "GitHub Issues",
-                    subtitle = "公开缺陷追踪与功能建议",
-                    onClick = { uriHandler.openUri("https://github.com/Cyletix/CyIME/issues") },
+                    subtitle = "EasyInput 缺陷追踪与功能建议",
+                    onClick = { uriHandler.openUri("https://github.com/HiRenyi/EasyInput/issues") },
                     trailing = {
                         Icon(
                             imageVector = Icons.AutoMirrored.Filled.OpenInNew,
@@ -307,9 +306,9 @@ fun AboutContent(
                 )
                 AboutSettingsRow(
                     icon = Icons.TwoTone.PersonOutline,
-                    title = "开发者主页",
-                    subtitle = "Cyletix · github.com/Cyletix",
-                    onClick = { uriHandler.openUri("https://github.com/Cyletix") },
+                    title = "上游原版致谢（CyIME）",
+                    subtitle = "Cyletix · github.com/Cyletix/CyIME (GPL-3.0)",
+                    onClick = { uriHandler.openUri("https://github.com/Cyletix/CyIME") },
                     trailing = {
                         Icon(
                             imageVector = Icons.AutoMirrored.Filled.OpenInNew,
@@ -371,8 +370,8 @@ fun AboutContent(
                 AboutSettingsRow(
                     icon = Icons.TwoTone.Description,
                     title = "使用文档",
-                    subtitle = "查看在线功能说明与常见问题",
-                    onClick = { uriHandler.openUri("https://github.com/Cyletix/CyIME/blob/main/docs/usage.md") },
+                    subtitle = "查看 EasyInput 功能说明与配置指引",
+                    onClick = { uriHandler.openUri("https://github.com/HiRenyi/EasyInput/blob/main/README.md") },
                     trailing = {
                         Icon(
                             imageVector = Icons.AutoMirrored.Filled.OpenInNew,
@@ -603,7 +602,7 @@ fun PrivacyPolicyContent(
                             .padding(16.dp)
                     ) {
                         Text(
-                            text = "CyIME 隐私策略",
+                            text = "EasyInput 隐私策略",
                             fontSize = 18.sp,
                             fontWeight = FontWeight.Bold
                         )
@@ -636,7 +635,7 @@ fun PrivacyPolicyContent(
 
                         PrivacySection(
                             title = "开源可审计",
-                            content = "CyIME 基于 GNU GPLv3 协议开源，完整源代码公开于 GitHub，任何人均可通过源码核验上述本地存储与网络传输行为。"
+                            content = "EasyInput（基于 CyIME）遵循 GNU GPLv3 协议开源，完整源代码公开于 GitHub（HiRenyi/EasyInput），任何人均可通过源码核验上述本地存储与网络传输行为。"
                         )
 
                         Spacer(modifier = Modifier.height(16.dp))
