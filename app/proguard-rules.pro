@@ -63,6 +63,7 @@
     *** KeyboardView*(...);
     *** KeyboardBottomRowHost*(...);
     *** KeyboardVoiceNoticeLayer*(...);
+    *** KeyboardVoiceSignalLayer*(...);
     *** KeyboardSchemePreparingLayer*(...);
     *** KeyboardDeployOverlay*(...);
 }

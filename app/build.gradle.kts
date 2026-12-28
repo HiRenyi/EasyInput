@@ -127,8 +127,8 @@ android {
         // 按发布批次定号：兼容修复升 PATCH，兼容功能升 MINOR 并归零 PATCH。
         // 不兼容变更升 MAJOR；日常编辑不逐次升号。完整规则见 docs/packaging.md。
         // versionCode 是独立递增的交付序号；同批普通版与内置版共用。
-        versionCode = 20261660
-        versionName = "0.2.21-personal"
+        versionCode = 20261661
+        versionName = "0.2.22-personal"
 
 
         // Isolated Compose rendering on a local x86 emulator; ordinary device tests keep the full app.
@@ -194,9 +194,11 @@ android {
                 "proguard-rules.pro"
             )
             // 只在本地有 keystore.properties 时才使用签名配置
-            // GitHub Actions 使用自己的签名方式
+            // GitHub Actions 使用自己的签名方式；本机传 -PuseDebugSign=true 可用 debug 签名出 R8 优化包无缝覆盖升级。
             if (keystorePropertiesFile.exists()) {
                 signingConfig = signingConfigs.getByName("release")
+            } else if (providers.gradleProperty("useDebugSign").orNull == "true") {
+                signingConfig = signingConfigs.getByName("debug")
             }
         }
         // 离线构建类型：initWith(release)，由 src/offline 的 manifest 叠加层移除 INTERNET 权限。

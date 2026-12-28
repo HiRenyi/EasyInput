@@ -831,12 +831,10 @@ fun KeyboardView(
                 activeMergedGroups.isNotEmpty()
         )
         val lowercaseMergedEncoding = state.inputProfile.layout != com.kingzcheung.xime.settings.InputLayout.MERGED14
-        val englishSpellAvailableNow = mergedEnglishLayout &&
-            candidateState.value.isComposing &&
-            candidateState.value.inputText.isNotEmpty() &&
-            sentenceEdit == null
-        LaunchedEffect(englishSpellAvailableNow, englishSpellSession != null) {
-            if (englishSpellAvailableNow || englishSpellSession != null) {
+        // 绝不在 KeyboardView 顶层读取 candidateState.value（会触发每键整块键盘重组）；
+        // 仅在用户主动点开下拉页 EN 拼选会话时才异步加载英文建议索引。
+        LaunchedEffect(englishSpellSession != null) {
+            if (englishSpellSession != null) {
                 kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
                     MergedEnglishSuggestionIndex.ensureLoaded(englishSpellContext)
                 }
@@ -3335,9 +3333,13 @@ fun KeyboardView(
 
         // 下面三块盖在键盘上的提示（语音状态信号灯、方案还在加载、正在加载词库）各自是单独的函数：写在这个大 lambda 里
         // 它在正式包里会超过 256 个寄存器，R8 会写错指令（见 proguard-rules.pro）。
-        resolveVoiceSignalLight(state.voiceNotice, state.voiceRecognitionState, state.isVoiceMode)?.let { light ->
-            KeyboardVoiceSignalLayer(light, state.voiceNotice, keyboardBgColor, keyboardContext)
-        }
+        KeyboardVoiceSignalLayer(
+            state.voiceNotice,
+            state.voiceRecognitionState,
+            state.isVoiceMode,
+            keyboardBgColor,
+            keyboardContext,
+        )
         state.forgetUndoMessage?.let { message ->
             KeyboardForgetUndoLayer(
                 message,
@@ -4437,14 +4439,16 @@ internal fun resolveVoiceSignalLight(
     }
 }
 
-/** 键盘右上角极简红/黄/绿语音信号灯：绝不遮挡候选条文字；仅当缺失配置需要进设置时红灯可点击跳转。 */
+/** 键盘右上角极简红/黄/绿语音信号灯：在独立函数内订阅指示状态，绝不触发外层键盘重组，也不遮挡候选条文字。 */
 @Composable
 private fun androidx.compose.foundation.layout.BoxScope.KeyboardVoiceSignalLayer(
-    light: VoiceSignalLight,
     voiceNotice: String?,
+    recognitionState: com.kingzcheung.xime.speech.RecognitionState,
+    inVoiceMode: Boolean,
     keyboardBgColor: Color,
     keyboardContext: android.content.Context,
 ) {
+    val light = resolveVoiceSignalLight(voiceNotice, recognitionState, inVoiceMode) ?: return
     val opensSettings = voiceNotice != null && com.kingzcheung.xime.speech.SpeechStartProblems.opensSettings(voiceNotice)
     val dotColor = when (light) {
         VoiceSignalLight.GREEN -> Color(0xFF34C759)

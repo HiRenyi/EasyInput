@@ -99,9 +99,12 @@ std::string LowerOf(const std::string& s) {
 
 struct Word {
   std::string text;  // as the dictionary writes it (WiFi, PPT, iPhone)
+  std::string lower; // precomputed lowercase text for zero-alloc hot-path scoring
   int weight = 1;    // cyime_english.dict.yaml (10000 - rank), 1 outside the top 10000
   long long chat_weight = 0;  // cyime_english_weights.txt (how common in Chinese text)
-  bool caps = false; // all capitals (an acronym)
+  bool caps = false;       // all capitals (an acronym)
+  bool inner_caps = false; // camelCase / brand capitalization (WireGuard, GitHub, WeChat)
+  bool is_renyi_term = false;
 };
 
 class Lexicon {
@@ -135,9 +138,10 @@ class Lexicon {
         if (v > 0) chat_weights[LowerOf(line.substr(0, tab))] = v;
       }
     }
-    // Make technical words available to the mixed pinyin search even without a model token.
+    std::unordered_set<std::string> renyi_set;
     for (const auto term : renyi::kTerms) {
       const std::string s(term);
+      renyi_set.insert(s);
       weights[s] = 10000;
       chat_weights[s] = std::max<long long>(chat_weights[s], 50000);
     }
@@ -148,13 +152,17 @@ class Lexicon {
       if (!seen.insert(text).second) return;
       Word word;
       word.text = text;
+      word.lower = code;
       const auto w = weights.find(code);
       word.weight = w == weights.end() ? 1 : w->second;
       const auto cw = chat_weights.find(code);
       word.chat_weight = cw == chat_weights.end() ? 0 : cw->second;
       word.caps = std::all_of(text.begin(), text.end(), [](char c) { return c >= 'A' && c <= 'Z'; });
+      word.inner_caps = text.size() > 1 &&
+                        std::any_of(text.begin() + 1, text.end(), [](char c) { return c >= 'A' && c <= 'Z'; });
+      word.is_renyi_term = renyi_set.count(code) != 0;
       Insert(code, static_cast<int>(words_.size()));
-      words_.push_back(word);
+      words_.push_back(std::move(word));
     };
     for (size_t idx = 0; idx < sizeof(renyi::kTerms) / sizeof(renyi::kTerms[0]); ++idx) {
       add(std::string(renyi::kDisplayTerms[idx]), std::string(renyi::kTerms[idx]), 10000);
@@ -633,21 +641,35 @@ class MixedTranslator : public Translator {
     }
 
     // 2) Built-in standard English lexicon (23k+ words): exact matches + 5-key prefix completions.
+    // Flat generation-stamped visited array avoids per-keystroke unordered_set heap allocations.
     const auto& lex = Lexicon::Get();
     const auto& nodes = lex.nodes();
+    thread_local std::vector<uint32_t> visit_stamp;
+    thread_local uint32_t stamp_gen = 0;
+    auto next_stamp = [&]() -> uint32_t {
+      if (visit_stamp.size() < nodes.size()) visit_stamp.assign(nodes.size(), 0);
+      if (++stamp_gen == 0) {
+        std::fill(visit_stamp.begin(), visit_stamp.end(), 0);
+        stamp_gen = 1;
+      }
+      return stamp_gen;
+    };
+
     std::vector<int> frontier;
     if (!nodes.empty()) {
+      frontier.reserve(64);
       frontier.push_back(0);
       std::vector<int> next_frontier;
-      std::unordered_set<int> visited_step;
+      next_frontier.reserve(64);
       for (size_t i = 0; i < n && !frontier.empty(); ++i) {
         const unsigned char key = static_cast<unsigned char>(input[i]);
+        const uint32_t mark = next_stamp();
         next_frontier.clear();
-        visited_step.clear();
         for (int u : frontier) {
           for (char c : keys_.letters[key]) {
             const int v = nodes[u].next[c - 'a'];
-            if (v >= 0 && visited_step.insert(v).second) {
+            if (v >= 0 && visit_stamp[v] != mark) {
+              visit_stamp[v] = mark;
               next_frontier.push_back(v);
               if (next_frontier.size() >= 256) break;
             }
@@ -658,24 +680,14 @@ class MixedTranslator : public Translator {
       }
     }
 
-    auto is_renyi_term = [](const std::string& lower) {
-      for (const auto term : renyi::kTerms) {
-        if (term == lower) return true;
-      }
-      return false;
-    };
     auto score_word = [&](const Word& w, bool completion) -> double {
-      const std::string lower = LowerOf(w.text);
-      const bool renyi_term = is_renyi_term(lower);
-      const bool inner_caps = w.text.size() > 1 && std::any_of(w.text.begin() + 1, w.text.end(),
-                                                               [](char c) { return c >= 'A' && c <= 'Z'; });
-      double s = (renyi_term ? 1000000.0 : 0.0) +
+      double s = (w.is_renyi_term ? 1000000.0 : 0.0) +
                  (w.chat_weight > 0 ? 10000.0 + std::log(static_cast<double>(w.chat_weight) + 1.0) * 1000.0 : 0.0) +
                  static_cast<double>(w.weight) +
-                 ((w.caps || inner_caps) ? 500.0 : 0.0);
+                 ((w.caps || w.inner_caps) ? 500.0 : 0.0);
       if (completion && w.text.size() > n) {
         s -= 120.0 * static_cast<double>(w.text.size() - n);
-      } else if (!completion && (w.weight > 1 || w.chat_weight > 0 || w.caps || inner_caps || renyi_term)) {
+      } else if (!completion && (w.weight > 1 || w.chat_weight > 0 || w.caps || w.inner_caps || w.is_renyi_term)) {
         s += 2000.0;
       }
       return s;
@@ -685,14 +697,11 @@ class MixedTranslator : public Translator {
       for (int u : frontier) {
         for (int id : nodes[u].words) {
           const auto& w = lex.word(id);
-          const std::string lower = LowerOf(w.text);
-          const bool inner_caps = w.text.size() > 1 && std::any_of(w.text.begin() + 1, w.text.end(),
-                                                                   [](char c) { return c >= 'A' && c <= 'Z'; });
-          const bool strong = w.weight > 1 || w.chat_weight > 0 || w.caps || inner_caps || is_renyi_term(lower);
+          const bool strong = w.weight > 1 || w.chat_weight > 0 || w.caps || w.inner_caps || w.is_renyi_term;
           if (n == 2) {
-            if (!kTwoLetter.count(lower)) continue;
+            if (!kTwoLetter.count(w.lower)) continue;
           } else if (n == 3) {
-            if (!(w.chat_weight >= 1134 || w.weight >= 5000 || w.caps || inner_caps || is_renyi_term(lower))) continue;
+            if (!(w.chat_weight >= 1134 || w.weight >= 5000 || w.caps || w.inner_caps || w.is_renyi_term)) continue;
           } else if (n == 4) {
             if (!strong) continue;
           }
@@ -701,28 +710,32 @@ class MixedTranslator : public Translator {
       }
 
       if (n >= 5) {
+        constexpr size_t kMaxBfsNodes = 512;
         std::vector<std::pair<int, size_t>> queue;
-        queue.reserve(512);
-        std::unordered_set<int> seen_nodes;
+        queue.reserve(kMaxBfsNodes);
+        const uint32_t mark = next_stamp();
         for (int u : frontier) {
-          if (seen_nodes.insert(u).second) queue.push_back({u, n});
+          if (visit_stamp[u] != mark && queue.size() < kMaxBfsNodes) {
+            visit_stamp[u] = mark;
+            queue.push_back({u, n});
+          }
         }
-        for (size_t qi = 0; qi < queue.size() && qi < 1536; ++qi) {
+        for (size_t qi = 0; qi < queue.size(); ++qi) {
           const int u = queue[qi].first;
           const size_t depth = queue[qi].second;
           if (depth > n) {
             for (int id : nodes[u].words) {
               const auto& w = lex.word(id);
-              const bool inner_caps = w.text.size() > 1 && std::any_of(w.text.begin() + 1, w.text.end(),
-                                                                       [](char c) { return c >= 'A' && c <= 'Z'; });
-              if (!(w.weight > 1 || w.chat_weight > 0 || w.caps || inner_caps)) continue;
+              if (!(w.weight > 1 || w.chat_weight > 0 || w.caps || w.inner_caps || w.is_renyi_term)) continue;
               all_hits.push_back({w.text, score_word(w, true), true});
             }
           }
-          if (depth >= kMaxWord) continue;
+          if (depth >= kMaxWord || queue.size() >= kMaxBfsNodes) continue;
           for (int nxt : nodes[u].next) {
-            if (nxt >= 0 && queue.size() < 1536 && seen_nodes.insert(nxt).second) {
+            if (nxt >= 0 && visit_stamp[nxt] != mark) {
+              visit_stamp[nxt] = mark;
               queue.push_back({nxt, depth + 1});
+              if (queue.size() >= kMaxBfsNodes) break;
             }
           }
         }
