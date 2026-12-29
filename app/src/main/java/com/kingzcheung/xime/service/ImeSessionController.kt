@@ -332,8 +332,9 @@ internal class ImeSessionController(private val service: XimeInputMethodService)
 
         if (codeInInputBox && !service.uiState.value.toolPanelInputFocused) {
             val ic = service.currentInputConnection
-            if (isComposing && displayText.isNotEmpty()) {
-                showInputBoxComposition(ic, displayText)
+            val inlineText = inlineCompositionText(inputText, displayText, isAsciiMode, isT9Schema)
+            if (isComposing && inlineText.isNotEmpty()) {
+                showInputBoxComposition(ic, inlineText)
             } else {
                 service.endComposingInputBox()
             }
@@ -345,8 +346,28 @@ internal class ImeSessionController(private val service: XimeInputMethodService)
         if (TerminalEditor.inputTextLocation(service) != SettingsPreferences.INPUT_TEXT_INPUT_BOX ||
             service.uiState.value.toolPanelInputFocused) return
         val state = service.candidateState.value
-        val text = state.shownPreedit(service.uiState.value.inputProfile)
+        val shown = state.shownPreedit(service.uiState.value.inputProfile)
+        val text = inlineCompositionText(
+            state.inputText,
+            shown,
+            service.uiState.value.isAsciiMode,
+            isT9Schema(service.uiState.value.currentSchemaId),
+        )
         if (state.isComposing && text.isNotEmpty()) showInputBoxComposition(service.currentInputConnection, text)
+    }
+
+    private fun inlineCompositionText(
+        inputText: String,
+        displayText: String,
+        isAsciiMode: Boolean,
+        isT9Schema: Boolean,
+    ): String {
+        val ui = service.uiState.value
+        if (ui.hardwareOptions.titanDevice && !isAsciiMode && service.isChineseMode && !isT9Schema && inputText.isNotEmpty()) {
+            val isDoublePinyin = ui.inputProfile.scheme == com.kingzcheung.xime.settings.InputScheme.DOUBLE_PINYIN
+            return formatTitanInlineRawCode(inputText, displayText, isDoublePinyin)
+        }
+        return displayText
     }
 
     /** 在输入框模式向编辑器写入编码文本。 */
@@ -492,8 +513,9 @@ internal class ImeSessionController(private val service: XimeInputMethodService)
         if (updateInputBoxComposition && !service.uiState.value.toolPanelInputFocused &&
             TerminalEditor.inputTextLocation(service) == SettingsPreferences.INPUT_TEXT_INPUT_BOX) {
             val ic = service.currentInputConnection
-            if (isComposing && displayText.isNotEmpty()) {
-                showInputBoxComposition(ic, displayText)
+            val inlineText = inlineCompositionText(result.inputText, displayText, isAsciiMode, isT9Schema)
+            if (isComposing && inlineText.isNotEmpty()) {
+                showInputBoxComposition(ic, inlineText)
             } else {
                 service.endComposingInputBox()
             }
@@ -889,4 +911,49 @@ internal fun filterBarCandidates(
         else -> emptyList()
     }
     return FilteredBarCandidates(texts, comments, actions, hasExpandedExtras)
+}
+
+/**
+ * Titan 实体全键盘中文输入时在输入框中显示的原始字母格式：
+ * 保留已确认的汉字前缀，未确认的原始输入字母按每 2 个字母用单引号 `'` 分隔（如 `ni'hc'ui'jp`、`ni'hc'u`），
+ * 方便双拼盲打时一眼看出是否多打、漏打或按错字母。
+ */
+internal fun formatTitanInlineRawCode(
+    inputText: String,
+    preeditText: String,
+    isDoublePinyin: Boolean,
+): String {
+    if (inputText.isEmpty()) return ""
+    // 识别长句部分选词后已定稿的非 ASCII 前缀（如 "你好shi jie" 中的 "你好"）。
+    val confirmedEnd = preeditText.indexOfFirst { it.code < 0x80 }.let { if (it < 0) preeditText.length else it }
+    val confirmed = preeditText.substring(0, confirmedEnd)
+    val rawTail = if (confirmed.isEmpty()) {
+        inputText
+    } else {
+        val hanCount = confirmed.count { it.code in 0x4E00..0x9FFF }
+        val consumedKeys = if (isDoublePinyin) hanCount * 2 else 0
+        if (isDoublePinyin && consumedKeys in 1..inputText.length) {
+            inputText.substring(consumedKeys)
+        } else {
+            preeditText.substring(confirmedEnd).trimStart().replace(" ", "")
+        }
+    }
+    if (rawTail.isEmpty()) return confirmed
+    val out = StringBuilder(confirmed.length + rawTail.length + rawTail.length / 2)
+    out.append(confirmed)
+    var runLen = 0
+    for (ch in rawTail) {
+        if (ch == '\'') {
+            out.append('\'')
+            runLen = 0
+        } else {
+            if (runLen == 2) {
+                out.append('\'')
+                runLen = 0
+            }
+            out.append(ch)
+            runLen++
+        }
+    }
+    return out.toString()
 }

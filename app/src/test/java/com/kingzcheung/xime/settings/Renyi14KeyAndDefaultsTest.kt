@@ -281,4 +281,21 @@ class Renyi14KeyAndDefaultsTest {
             ),
         )
     }
+
+    @Test fun titanInlineRawCodeGroupsEveryTwoLettersWithApostrophe() {
+        assertEquals("", com.kingzcheung.xime.service.formatTitanInlineRawCode("", "", true))
+        assertEquals("n", com.kingzcheung.xime.service.formatTitanInlineRawCode("n", "n", true))
+        assertEquals("ni", com.kingzcheung.xime.service.formatTitanInlineRawCode("ni", "ni", true))
+        assertEquals("ni'h", com.kingzcheung.xime.service.formatTitanInlineRawCode("nih", "ni h", true))
+        assertEquals("ni'hc", com.kingzcheung.xime.service.formatTitanInlineRawCode("nihc", "ni hao", true))
+        assertEquals("ni'hc'u", com.kingzcheung.xime.service.formatTitanInlineRawCode("nihcu", "ni hao u", true))
+        assertEquals("ni'hc'ui'jp", com.kingzcheung.xime.service.formatTitanInlineRawCode("nihcuijp", "ni hao shi jie", true))
+        // Preserves manual apostrophe boundaries cleanly without double quotes
+        assertEquals("ni'hc", com.kingzcheung.xime.service.formatTitanInlineRawCode("ni'hc", "ni'hao", true))
+        assertEquals("ni'", com.kingzcheung.xime.service.formatTitanInlineRawCode("ni'", "ni'", true))
+        assertEquals("a'bc'de", com.kingzcheung.xime.service.formatTitanInlineRawCode("a'bcde", "a'bcde", true))
+        // Partial confirmation in long sentence keeps confirmed Chinese prefix + paired raw remaining keys
+        assertEquals("你好ui'jp", com.kingzcheung.xime.service.formatTitanInlineRawCode("nihcuijp", "你好shi jie", true))
+        assertEquals("你好ui'j", com.kingzcheung.xime.service.formatTitanInlineRawCode("nihcuij", "你好shi j", true))
+    }
 }

@@ -28,6 +28,12 @@ internal object RenyiInputDefaults {
             SettingsPreferences.setCandidateCommentMode(context, CandidateCommentMode.HIDE)
             prefs.edit().putBoolean("renyi_028_titan_hide_comments", true).apply()
         }
+        // Titan 实体全键盘中文输入时在输入框内直接显示原始字母（每两字母以单引号分隔），候选栏保持单行零跳动。
+        if (android.os.Build.MODEL.orEmpty().contains("titan", ignoreCase = true) &&
+            !prefs.getBoolean("renyi_0225_titan_inline_raw_code", false)) {
+            SettingsPreferences.setInputTextLocation(context, SettingsPreferences.INPUT_TEXT_INPUT_BOX)
+            prefs.edit().putBoolean("renyi_0225_titan_inline_raw_code", true).apply()
+        }
         if (!prefs.getBoolean("renyi_0211_matex_defaults", false)) {
             prefs.edit()
                 .putBoolean(KeyboardInputPreferences.MIXED_INPUT_KEY, true)
