@@ -137,8 +137,55 @@ internal class CandidateTransformCoordinator(private val service: XimeInputMetho
         if (isT9Schema(service.uiState.value.currentSchemaId)) return null
         val transformed = transformByPlugin(inputText, preedit, engineCandidates, asciiMode)
         val state = service.uiState.value
-        return glideAlternatives.inject(withContacts(transformed, inputText, preedit, engineCandidates, firstPage),
+        val withContactsAndCorrections = withPersonalDictCorrections(
+            withContacts(transformed, inputText, preedit, engineCandidates, firstPage),
+            inputText,
+            preedit,
+            engineCandidates,
+            firstPage,
+        )
+        return glideAlternatives.inject(withContactsAndCorrections,
             inputText, engineCandidates, firstPage, state.currentSchemaId, state.inputSessionId, preedit)
+    }
+
+    private fun withPersonalDictCorrections(
+        transformed: CandidateTransformResult?,
+        inputText: String,
+        preedit: String,
+        engineCandidates: List<RimeCandidate>,
+        firstPage: Boolean,
+    ): CandidateTransformResult? {
+        if (!firstPage || service.isSecretEditor() || inputText.length !in 3..14) return transformed
+        val state = service.uiState.value
+        val base = transformed?.candidates ?: engineCandidates
+        val corrections = PersonalDictCorrector.suggestForInput(
+            context = service,
+            profile = state.inputProfile,
+            schemaId = state.currentSchemaId,
+            inputText = inputText,
+            preedit = preedit,
+            existingCandidates = base,
+            firstPage = firstPage,
+        )
+        if (corrections.isEmpty()) return transformed
+        val baseActions = transformed?.actions?.takeIf { it.size == base.size }
+            ?: List(base.size) { idx -> CandidateAction.engine(idx) }
+        val insertAt = minOf(1, base.size)
+        val outCands = ArrayList<RimeCandidate>(base.size + corrections.size)
+        val outActions = ArrayList<CandidateAction>(base.size + corrections.size)
+        for (i in 0 until insertAt) {
+            outCands.add(base[i])
+            outActions.add(baseActions[i])
+        }
+        for (c in corrections) {
+            outCands.add(c)
+            outActions.add(CandidateAction.plugin(c.text))
+        }
+        for (i in insertAt until base.size) {
+            outCands.add(base[i])
+            outActions.add(baseActions[i])
+        }
+        return CandidateTransformResult(outCands, outActions)
     }
 
     /** 中文滑行这一笔的备选，见 [GlideAlternatives]。 */

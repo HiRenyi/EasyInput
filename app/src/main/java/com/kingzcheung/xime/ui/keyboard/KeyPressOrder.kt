@@ -65,6 +65,15 @@ internal object KeyPressOrder {
     /** 开始了还没结束的按下有几个（出没出过字都算），只给按键落点统计用。 */
     private var held = 0
 
+    /** 最近一次按键点按生效的系统时间戳（uptimeMillis），供外层笔画辅助手势避让快速连打。 */
+    @Volatile
+    internal var lastTapUptimeMs: Long = 0L
+        private set
+
+    internal fun noteTap(uptimeMs: Long) {
+        if (uptimeMs > lastTapUptimeMs) lastTapUptimeMs = uptimeMs
+    }
+
     /** 手指按下：排到最后。这次按下结束时（生效没生效都算）必须调 [end]。 */
     fun begin(settleNow: () -> Unit): Press {
         com.kingzcheung.xime.stats.TouchStats.pressBegan(held)

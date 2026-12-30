@@ -245,6 +245,11 @@ internal object WordSync {
             }
             val zhIncoming = zhChange.incoming.filterKeys { it !in forgotten }
             if (zhIncoming.isNotEmpty()) PortableUserDb.merge(context, listOf(snapshot(zhIncoming)))
+            // 同步后立即刷新个人词库本地纠错缓存（供 14 键/合并键/26 键双拼漏键纠错使用，不占用 Rime LevelDB 锁）。
+            val allZh = HashMap<String, Int>(localZh.size + zhIncoming.size)
+            allZh.putAll(localZh)
+            for ((k, v) in zhIncoming) allZh[k] = maxOf(allZh[k] ?: 0, v)
+            com.kingzcheung.xime.service.PersonalDictCorrector.saveFromWordSync(context, allZh)
 
             // 2. Learned English words (cyime_en_memory.txt)
             val rimeDir = SchemaManager.getRimeDir(context)

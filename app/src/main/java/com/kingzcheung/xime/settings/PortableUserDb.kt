@@ -90,7 +90,9 @@ internal data class PortableUserDb(val name: String, val snapshot: String) {
                     }
                 }
             }.getOrThrow()
-            return validate(result)
+            val validated = validate(result)
+            com.kingzcheung.xime.service.PersonalDictCorrector.mergeFromPortableDbs(context, validated)
+            return validated
         }
 
         fun merge(context: Context, records: List<PortableUserDb>) {
@@ -107,6 +109,7 @@ internal data class PortableUserDb(val name: String, val snapshot: String) {
                     }
                 }
             }.getOrThrow()
+            com.kingzcheung.xime.service.PersonalDictCorrector.mergeFromPortableDbs(context, incoming)
         }
     }
 }

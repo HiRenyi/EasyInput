@@ -168,7 +168,11 @@ internal fun Modifier.keyboardStrokeAssistGesture(
             val downId = down.id
             val downPos = down.position
             val downUptime = down.uptimeMillis
-            val claimPx = maxOf(viewConfiguration.touchSlop * 2f, 20f * density)
+            // 快打保护：基础起划阈值提高到 38dp（避免 14 键宽按键快打拇指微滑被误抢吞键）；
+            // 若距离上次正常点按不到 240ms（连续快打中），需划满 58dp 才接管为笔画，停顿后照常 38dp 灵敏起划。
+            val baseClaimPx = maxOf(viewConfiguration.touchSlop * 2.5f, 38f * density)
+            val rapidTyping = downUptime - KeyPressOrder.lastTapUptimeMs in 0L..240L
+            val claimPx = if (rapidTyping) maxOf(baseClaimPx, 58f * density) else baseClaimPx
             var claimed = false
             points.clear()
             try {
@@ -185,8 +189,10 @@ internal fun Modifier.keyboardStrokeAssistGesture(
                     }
                     val dist = (change.position - downPos).getDistance()
                     if (!claimed) {
-                        if (change.uptimeMillis - downUptime > 180L && dist < claimPx) return@awaitEachGesture
-                        if (dist >= claimPx) {
+                        val elapsed = change.uptimeMillis - downUptime
+                        if (elapsed > 220L && dist < baseClaimPx) return@awaitEachGesture
+                        val effectiveClaim = if (elapsed < 55L) maxOf(claimPx, 58f * density) else claimPx
+                        if (dist >= effectiveClaim) {
                             claimed = true
                             drawing.value(true)
                             ink.value(null)

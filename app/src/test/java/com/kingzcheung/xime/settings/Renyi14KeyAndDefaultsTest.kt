@@ -298,4 +298,51 @@ class Renyi14KeyAndDefaultsTest {
         assertEquals("你好ui'jp", com.kingzcheung.xime.service.formatTitanInlineRawCode("nihcuijp", "你好shi jie", true))
         assertEquals("你好ui'j", com.kingzcheung.xime.service.formatTitanInlineRawCode("nihcuij", "你好shi j", true))
     }
+
+    @Test fun personalDictCorrectorRecoversDroppedSwappedAndExtraKeyOn14KeyDoublePinyin() {
+        val merged14 = listOf("qw", "er", "ty", "ui", "op", "as", "df", "gh", "jk", "l", "zx", "cv", "bn", "m")
+        // 智能 ABC 双拼: 金(jc) 发(fa) 奖(jt) -> jcfajt -> merged reps: jcdajt
+        val abc = com.kingzcheung.xime.service.PersonalDictCorrector.resolveScheme("${DoublePinyinScheme.ZNABC_ID}_14jian")!!
+        assertEquals(DoublePinyinScheme.ZNABC, com.kingzcheung.xime.service.PersonalDictCorrector.resolveScheme("double_pinyin_abc"))
+        val entries = listOf(
+            com.kingzcheung.xime.service.PersonalDictCorrector.RawEntry("jin fa jiang", "金发奖", 12),
+            com.kingzcheung.xime.service.PersonalDictCorrector.RawEntry("ni hao shi jie", "你好世界", 20),
+            com.kingzcheung.xime.service.PersonalDictCorrector.RawEntry("ren yi", "任易", 35),
+        )
+        val (repMap, byLen) = com.kingzcheung.xime.service.PersonalDictCorrector.buildIndex(entries, abc, merged14)
+        // Missing 'a' in jcfajt -> jcfjt (5 keys)
+        val missingA = com.kingzcheung.xime.service.PersonalDictCorrector.lookup(
+            com.kingzcheung.xime.service.PersonalDictCorrector.normalizeInput("jcfjt", repMap),
+            byLen,
+            emptySet(),
+        )
+        assertEquals(listOf("金发奖"), missingA.map { it.text })
+        assertEquals("纠错", missingA.first().comment)
+
+        // Swapped adjacent keys: jcafjt -> 金发奖
+        val swapped = com.kingzcheung.xime.service.PersonalDictCorrector.lookup(
+            com.kingzcheung.xime.service.PersonalDictCorrector.normalizeInput("jcafjt", repMap),
+            byLen,
+            emptySet(),
+        )
+        assertEquals(listOf("金发奖"), swapped.map { it.text })
+
+        // Extra accidental double-tap: jcfaajt -> 金发奖
+        val extra = com.kingzcheung.xime.service.PersonalDictCorrector.lookup(
+            com.kingzcheung.xime.service.PersonalDictCorrector.normalizeInput("jcfaajt", repMap),
+            byLen,
+            emptySet(),
+        )
+        assertEquals(listOf("金发奖"), extra.map { it.text })
+
+        // High-frequency 2-char personal word with 1 missing key (3 keys typed: flypy ren=rf, yi=yi -> rfyi, missing 'y' -> rfi)
+        val flypy = DoublePinyinSchemes.find("double_pinyin_flypy")!!
+        val (repFlypy, byLenFlypy) = com.kingzcheung.xime.service.PersonalDictCorrector.buildIndex(entries, flypy, merged14)
+        val missingInRenyi = com.kingzcheung.xime.service.PersonalDictCorrector.lookup(
+            com.kingzcheung.xime.service.PersonalDictCorrector.normalizeInput("rfi", repFlypy),
+            byLenFlypy,
+            emptySet(),
+        )
+        assertEquals(listOf("任易"), missingInRenyi.map { it.text })
+    }
 }
