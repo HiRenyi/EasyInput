@@ -155,9 +155,32 @@ class AppUpdateCatalogTest {
     }
 
     @Test
-    fun domesticUsersOpenModelScope() {
-        assertEquals(AppUpdateCatalog.MODELSCOPE_PAGE, AppUpdateCatalog.releasesPage(domestic = true))
+    fun domesticUsersOpenEasyInputReleasesPage() {
+        assertEquals(AppUpdateCatalog.RELEASES_PAGE, AppUpdateCatalog.releasesPage(domestic = true))
         assertEquals(AppUpdateCatalog.RELEASES_PAGE, AppUpdateCatalog.releasesPage(domestic = false))
+    }
+
+    @Test
+    fun easyInputWebDavRelativeAssetUrlResolvesAgainstBaseUrl() {
+        val manifest = """[{"tag_name":"v0.2.27","draft":false,"prerelease":false,""" +
+            """"html_url":"https://github.com/HiRenyi/EasyInput/releases/tag/v0.2.27",""" +
+            """"body":"- 新增应用内在线升级",""" +
+            """"assets":[{"name":"EasyInput-0.2.27-universal.apk","size":76800000,"digest":"sha256:AABBCC",""" +
+            """"browser_download_url":"EasyInput-0.2.27-universal.apk"}]}]"""
+        val latest = AppUpdateCatalog.latest(
+            releasesJson = manifest,
+            full = false,
+            abis = listOf("arm64-v8a"),
+            current = "0.2.26-personal",
+            baseUrl = "http://10.0.0.2:8095/dav/EasyInput/updates/",
+        )!!
+        assertEquals("0.2.27", latest.version)
+        assertEquals("EasyInput-0.2.27-universal.apk", latest.asset!!.name)
+        assertEquals("http://10.0.0.2:8095/dav/EasyInput/updates/EasyInput-0.2.27-universal.apk", latest.asset!!.url)
+        assertEquals("aabbcc", latest.asset!!.sha256)
+        assertEquals(listOf("0.2.27"), latest.notes.map { it.version })
+        assertEquals("0.2.27", AppUpdateCatalog.versionOfApk("EasyInput-0.2.27-universal.apk"))
+        assertEquals("0.2.27", AppUpdateCatalog.versionOfApk("RenyiIME-0.2.27-abc1234567.apk"))
     }
 
     @Test

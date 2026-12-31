@@ -103,8 +103,9 @@ fun SettingsMainContent(
     var entryStatus by remember { mutableStateOf(readMainEntryStatus(context)) }
     val lifecycle = androidx.lifecycle.compose.LocalLifecycleOwner.current.lifecycle
     LaunchedEffect(lifecycle) {
-        // 系统输入法选择框关闭、插拔键盘都不一定触发 resume，停留在本页时定时刷新。
+        // 系统输入法选择框关闭、插拔键盘都不一定触发 resume，停留在本页时定时刷新；每次回到前台按间隔自动检查更新。
         lifecycle.repeatOnLifecycle(androidx.lifecycle.Lifecycle.State.RESUMED) {
+            com.kingzcheung.xime.update.AppUpdater.checkIfDue(context)
             while (true) { entryStatus = readMainEntryStatus(context); kotlinx.coroutines.delay(500) }
         }
     }
@@ -194,9 +195,21 @@ fun SettingsMainContent(
                     !com.kingzcheung.xime.update.AppUpdater.isSkipped(it, skippedUpdate) }
                 ?.let { release ->
                     item {
-                        AppUpdateHomeNotice(updateState, release,
+                        AppUpdateHomeNotice(
+                            updateState,
+                            release,
                             onShowNotes = { updatePrompt.notesFor = release },
-                            onOpenAbout = onNavigateToAbout)
+                            onInstall = { file ->
+                                if (!com.kingzcheung.xime.update.AppUpdater.install(context, file)) {
+                                    com.kingzcheung.xime.ui.i18n.UiToast.makeText(
+                                        context,
+                                        "请允许 EasyInput 安装应用，允许后再点一次即可安装",
+                                        android.widget.Toast.LENGTH_LONG,
+                                    ).show()
+                                }
+                            },
+                            onOpenAbout = onNavigateToAbout,
+                        )
                     }
                 }
             if (showReleaseNotesNotice) item {

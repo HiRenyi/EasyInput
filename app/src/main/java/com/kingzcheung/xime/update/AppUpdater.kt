@@ -11,8 +11,8 @@ import android.os.Build
 import android.provider.Settings
 import androidx.core.content.FileProvider
 import com.kingzcheung.xime.BuildConfig
-import com.kingzcheung.xime.model.DownloadMirrors
 import com.kingzcheung.xime.util.FileLogger
+import com.kingzcheung.xime.webdav.WebDav
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -23,6 +23,7 @@ import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.launch
+import okhttp3.Credentials
 import okhttp3.OkHttpClient
 import okhttp3.Request
 import java.io.File
@@ -53,7 +54,8 @@ object AppUpdater {
     private const val KEY_LAST_CHECK = "last_check_ms"
     /** 用户点了「跳过此版本」的版本；不比它新的版本不在设置首页提示，关于页手动检查照常显示。 */
     private const val KEY_SKIPPED = "skipped_version"
-    private const val AUTO_INTERVAL_MS = 24L * 60 * 60 * 1000
+    private const val AUTO_INTERVAL_WEBDAV_MS = 10L * 60 * 1000
+    private const val AUTO_INTERVAL_GITHUB_MS = 6L * 60 * 60 * 1000
     /** 下载前至少留出的余量，免得把存储塞满。 */
     private const val SPACE_MARGIN = 64L * 1024 * 1024
 
@@ -111,6 +113,12 @@ object AppUpdater {
         .followRedirects(true)
         .build()
 
+    /** 自建 WebDAV 更新源超时更短：没连内网/WireGuard 时 5 秒内快速回落到 GitHub Releases。 */
+    private val fastClient = client.newBuilder()
+        .connectTimeout(5, TimeUnit.SECONDS)
+        .readTimeout(15, TimeUnit.SECONDS)
+        .build()
+
     private fun prefs(context: Context) = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
 
     fun isAutoCheckEnabled(context: Context): Boolean = prefs(context).getBoolean(KEY_AUTO, true)
@@ -120,14 +128,15 @@ object AppUpdater {
         if (enabled) checkIfDue(context)
     }
 
-    /** 打开设置时调用：清掉已经装上的旧安装包；开了自动检查且离上次超过一天才去查。 */
+    /** 打开设置时调用：清掉已经装上的旧安装包；开了自动检查且到了间隔就去查。 */
     fun checkIfDue(context: Context) {
         val app = context.applicationContext
         scope.launch { cleanupInstalled(app) }
         if (!supported || !isAutoCheckEnabled(app)) return
+        val interval = if (WebDav.isConfigured(app)) AUTO_INTERVAL_WEBDAV_MS else AUTO_INTERVAL_GITHUB_MS
         val last = prefs(app).getLong(KEY_LAST_CHECK, 0L)
         val elapsed = System.currentTimeMillis() - last
-        if (elapsed in 0 until AUTO_INTERVAL_MS) return
+        if (elapsed in 0 until interval) return
         check(app, manual = false)
     }
 
@@ -138,7 +147,7 @@ object AppUpdater {
         job = scope.launch {
             if (manual) _state.value = AppUpdateState.Checking
             try {
-                val latest = fetchLatest(DownloadMirrors.prefersDomestic(app))
+                val latest = fetchLatest(app)
                 prefs(app).edit().putLong(KEY_LAST_CHECK, System.currentTimeMillis()).apply()
                 _state.value = when {
                     latest != null && AppUpdateCatalog.isNewer(latest.version, BuildConfig.VERSION_NAME) -> AppUpdateState.Available(latest)
@@ -155,43 +164,81 @@ object AppUpdater {
     }
 
     /**
-     * 国内先查魔搭，海外先查 GitHub；一边连不上、被限流、没有内容，或者给的不比装着的新（魔搭同步晚了，A81），
-     * 就再查另一边，取版本大的。两边都失败才算失败。
+     * 更新源优先级：
+     * 1) 已配置自建 WebDAV 时，优先查 `{WebDAV}/{folder}/updates/releases.json`（内网/WireGuard 直连极快，不限流）；
+     * 2) 未配置、连不上、无 updates 目录或没有更新版本时，自动回落到 GitHub Releases（HiRenyi/EasyInput）。
      */
-    private fun fetchLatest(domestic: Boolean): AppRelease? {
+    private fun fetchLatest(context: Context): AppRelease? {
         var firstError: Exception? = null
         var best: Pair<AppRelease, Boolean>? = null
-        for (fromModelScope in if (domestic) listOf(true, false) else listOf(false, true)) {
-            if (!AppUpdateCatalog.needsOtherSource(best?.first, BuildConfig.VERSION_NAME)) break
+
+        val dav = WebDav.config(context)
+        if (dav.configured) {
             try {
-                val latest = fetchFrom(fromModelScope) ?: continue
-                best = AppUpdateCatalog.newerOf(best, latest to fromModelScope)
+                fetchFromWebDav(dav)?.let { best = it to true }
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
-                FileLogger.w(TAG, "${if (fromModelScope) "魔搭" else "GitHub"} 查不到更新：${e.message}")
+                FileLogger.w(TAG, "自建 WebDAV 更新源暂不可用：${e.message}")
+                firstError = e
+            }
+        }
+
+        if (AppUpdateCatalog.needsOtherSource(best?.first, BuildConfig.VERSION_NAME)) {
+            try {
+                fetchFromGitHub()?.let { gh ->
+                    best = AppUpdateCatalog.newerOf(best, gh to false)
+                }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                FileLogger.w(TAG, "GitHub 查不到更新：${e.message}")
                 if (firstError == null) firstError = e
             }
         }
-        best?.let { (latest, fromModelScope) ->
-            // 作者的设备装的就是公开包（11-24）：自用版也照公开版下载安装，不另走一条路。
-            return AppUpdateCatalog.withMirror(latest, fromModelScope)
-        }
+
+        best?.let { return it.first }
         firstError?.let { throw it }
         return null
     }
 
-    private fun fetchFrom(fromModelScope: Boolean): AppRelease? {
-        val builder = Request.Builder().header("User-Agent", "CyIME/${BuildConfig.VERSION_NAME}")
-        if (fromModelScope) builder.url(AppUpdateCatalog.MODELSCOPE_RELEASES)
-        else builder.url(AppUpdateCatalog.RELEASES_API)
+    private fun fetchFromWebDav(dav: WebDav.Config): AppRelease? {
+        val manifestUrl = dav.resolve("updates/releases.json")
+        val baseDirUrl = dav.resolve("updates/")
+        val builder = Request.Builder()
+            .url(manifestUrl)
+            .header("User-Agent", "EasyInput/${BuildConfig.VERSION_NAME}")
+        if (dav.user.isNotEmpty() || dav.password.isNotEmpty()) {
+            builder.header("Authorization", Credentials.basic(dav.user, dav.password, Charsets.UTF_8))
+        }
+        fastClient.newCall(builder.build()).execute().use { response ->
+            if (response.code == 404) return null
+            if (!response.isSuccessful) throw IOException("WebDAV HTTP ${response.code}")
+            return AppUpdateCatalog.latest(
+                releasesJson = response.body.string(),
+                full = BuildConfig.BUNDLED_MODELS,
+                abis = Build.SUPPORTED_ABIS.toList(),
+                current = BuildConfig.VERSION_NAME,
+                baseUrl = baseDirUrl,
+            )
+        }
+    }
+
+    private fun fetchFromGitHub(): AppRelease? {
+        val builder = Request.Builder()
+            .url(AppUpdateCatalog.RELEASES_API)
+            .header("User-Agent", "EasyInput/${BuildConfig.VERSION_NAME}")
             .header("Accept", "application/vnd.github+json")
             .header("X-GitHub-Api-Version", "2022-11-28")
         client.newCall(builder.build()).execute().use { response ->
-            if (!fromModelScope && (response.code == 403 || response.code == 429)) throw IOException("rate-limited")
+            if (response.code == 403 || response.code == 429) throw IOException("rate-limited")
             if (!response.isSuccessful) throw IOException("HTTP ${response.code}")
-            return AppUpdateCatalog.latest(response.body.string(), BuildConfig.BUNDLED_MODELS, Build.SUPPORTED_ABIS.toList(),
-                current = BuildConfig.VERSION_NAME)
+            return AppUpdateCatalog.latest(
+                releasesJson = response.body.string(),
+                full = BuildConfig.BUNDLED_MODELS,
+                abis = Build.SUPPORTED_ABIS.toList(),
+                current = BuildConfig.VERSION_NAME,
+            )
         }
     }
 
@@ -221,7 +268,7 @@ object AppUpdater {
                     val needed = asset.sizeBytes - partial.length().coerceAtMost(asset.sizeBytes) + SPACE_MARGIN
                     if (dir.usableSpace in 0 until needed) throw IOException("ENOSPC")
                     if (asset.sizeBytes > 0 && partial.length() > asset.sizeBytes) partial.delete()
-                    fetchVerified(release, asset, partial)
+                    fetchVerified(app, release, asset, partial)
                     if (!partial.renameTo(target)) throw IOException("无法保存安装包")
                 }
                 verifyApk(app, target)?.let { problem ->
@@ -250,13 +297,13 @@ object AppUpdater {
      * 先用 [AppReleaseAsset.url]，下不动或校验不过再换备用线路。两边是同一个文件，换线路时接着已下的部分续传；
      * 没有 sha256 时不换线路，免得拼进别处的内容。
      */
-    private suspend fun fetchVerified(release: AppRelease, asset: AppReleaseAsset, partial: File) {
+    private suspend fun fetchVerified(context: Context, release: AppRelease, asset: AppReleaseAsset, partial: File) {
         val urls = listOf(asset.url) + if (asset.sha256.isNullOrBlank()) emptyList() else asset.mirrors
         var firstError: Exception? = null
         for (url in urls) {
             try {
                 // 上次已下完但没校验完时不再请求（越界续传会得到 416）。
-                if (asset.sizeBytes <= 0 || partial.length() < asset.sizeBytes) fetchApk(release, asset, url, partial)
+                if (asset.sizeBytes <= 0 || partial.length() < asset.sizeBytes) fetchApk(context, release, asset, url, partial)
                 if (asset.sizeBytes > 0 && partial.length() != asset.sizeBytes) throw IOException("不完整")
                 if (!digestMatches(partial, asset.sha256)) {
                     partial.delete()
@@ -274,9 +321,13 @@ object AppUpdater {
         throw firstError ?: IOException("没有下载地址")
     }
 
-    private suspend fun fetchApk(release: AppRelease, asset: AppReleaseAsset, url: String, partial: File) {
+    private suspend fun fetchApk(context: Context, release: AppRelease, asset: AppReleaseAsset, url: String, partial: File) {
         val offset = if (partial.isFile) partial.length() else 0L
-        val builder = Request.Builder().url(url).header("User-Agent", "CyIME/${BuildConfig.VERSION_NAME}")
+        val builder = Request.Builder().url(url).header("User-Agent", "EasyInput/${BuildConfig.VERSION_NAME}")
+        val dav = WebDav.config(context)
+        if (dav.configured && url.startsWith(dav.resolve("updates/")) && (dav.user.isNotEmpty() || dav.password.isNotEmpty())) {
+            builder.header("Authorization", Credentials.basic(dav.user, dav.password, Charsets.UTF_8))
+        }
         if (offset > 0) builder.header("Range", "bytes=$offset-")
         client.newCall(builder.build()).execute().use { response ->
             if (!response.isSuccessful) throw IOException("HTTP ${response.code}")
@@ -325,7 +376,7 @@ object AppUpdater {
         val pm = context.packageManager
         val archive = pm.getPackageArchiveInfo(apk.path, PackageManager.GET_SIGNING_CERTIFICATES)
             ?: return "下载的安装包打不开，请重新下载"
-        if (archive.packageName != context.packageName) return "下载的文件不是 CyIME 安装包"
+        if (archive.packageName != context.packageName) return "下载的文件不是 EasyInput 安装包"
         val installed = pm.getPackageInfo(context.packageName, PackageManager.GET_SIGNING_CERTIFICATES)
         if (archive.longVersionCode <= installed.longVersionCode) return "下载的安装包不比现在装的新，不用更新"
         val newSigners = archive.signingInfo?.apkContentsSigners?.map { it.toCharsString() }?.toSet()
@@ -375,7 +426,7 @@ object AppUpdater {
         return when {
             chain.any { it is java.net.UnknownHostException || it is java.net.ConnectException ||
                 it is java.net.SocketTimeoutException || it is javax.net.ssl.SSLException } ->
-                "连不上 GitHub 和魔搭，请检查网络后重试，或点上面的「查看最新版本」在浏览器里下载"
+                "连不上更新服务器，请检查网络或 WireGuard 连接后重试"
             "rate-limited" in text -> "GitHub 暂时限制了查询次数，过一会儿再试"
             "ENOSPC" in text || "No space left" in text -> "存储空间不够，清理一些空间后重试"
             "校验失败" in text || "不完整" in text -> "下载的安装包不完整，请重试"

@@ -51,7 +51,7 @@ object AppUpdateCatalog {
     const val MODELSCOPE_RELEASES = DownloadMirrors.CYIME_MODELSCOPE + "app/releases.json"
     const val MODELSCOPE_PAGE = "https://www.modelscope.cn/models/Cyletix/cyime-model/files"
 
-    fun releasesPage(domestic: Boolean): String = if (domestic) MODELSCOPE_PAGE else RELEASES_PAGE
+    fun releasesPage(@Suppress("UNUSED_PARAMETER") domestic: Boolean): String = RELEASES_PAGE
 
     fun githubAssetUrl(tag: String, name: String) = "https://github.com/HiRenyi/EasyInput/releases/download/$tag/$name"
 
@@ -84,8 +84,8 @@ object AppUpdateCatalog {
     fun isStoreInstaller(installer: String?): Boolean = installer in STORE_INSTALLERS
 
     private val androidTag = Regex("""^v?(\d+\.\d+\.\d+)$""")
-    // CyIME-1.14.156-arm64-v8a.apk / CyIME-1.14.156-full-arm64-v8a.apk（1.14.72 里的完整版文件名是 1.14.73）。
-    private val apkName = Regex("""^CyIME-\d+(?:\.\d+)*(-full)?-(.+)\.apk$""")
+    // EasyInput-0.2.27-universal.apk / RenyiIME-0.2.27-arm64-v8a.apk / CyIME-1.14.156-arm64-v8a.apk
+    private val apkName = Regex("""^(?:EasyInput|RenyiIME|CyIME)-\d+(?:\.\d+)*(-full)?-(.+)\.apk$""")
     private val json = Json { ignoreUnknownKeys = true }
 
     fun parseVersion(text: String): List<Int> =
@@ -125,9 +125,15 @@ object AppUpdateCatalog {
      * 用户想换（完整版换轻量版省空间，或反过来）时可以改下它。
      * 给了 [current]（现在装的版本）时，[AppRelease.notes] 收齐比它新、到最新这一版为止的各版说明，让用户更新前先看改了什么。
      */
-    fun latest(releasesJson: String, full: Boolean, abis: List<String>, current: String? = null): AppRelease? {
+    fun latest(
+        releasesJson: String,
+        full: Boolean,
+        abis: List<String>,
+        current: String? = null,
+        baseUrl: String? = null,
+    ): AppRelease? {
         val releases = json.parseToJsonElement(releasesJson) as? JsonArray ?: return null
-        val parsed = releases.mapNotNull { (it as? JsonObject)?.let { release -> parseRelease(release, full, abis) } }
+        val parsed = releases.mapNotNull { (it as? JsonObject)?.let { release -> parseRelease(release, full, abis, baseUrl) } }
         val newest = parsed.maxWithOrNull { a, b -> compareVersions(a.version, b.version) } ?: return null
         if (current == null) return newest
         val notes = parsed
@@ -138,7 +144,12 @@ object AppUpdateCatalog {
         return newest.copy(notes = notes)
     }
 
-    private fun parseRelease(release: JsonObject, full: Boolean, abis: List<String>): AppRelease? {
+    private fun resolveAssetUrl(rawUrl: String, baseUrl: String?): String {
+        if (rawUrl.startsWith("http://") || rawUrl.startsWith("https://") || baseUrl.isNullOrBlank()) return rawUrl
+        return runCatching { java.net.URI(baseUrl).resolve(rawUrl).toString() }.getOrDefault(rawUrl)
+    }
+
+    private fun parseRelease(release: JsonObject, full: Boolean, abis: List<String>, baseUrl: String? = null): AppRelease? {
         if (release.flag("draft") || release.flag("prerelease")) return null
         val tag = release.text("tag_name") ?: return null
         val version = androidTag.find(tag)?.groupValues?.get(1) ?: return null
@@ -148,7 +159,8 @@ object AppUpdateCatalog {
             .mapNotNull { asset ->
                 val name = asset.text("name") ?: return@mapNotNull null
                 val match = apkName.find(name) ?: return@mapNotNull null
-                val url = asset.text("browser_download_url") ?: return@mapNotNull null
+                val rawUrl = asset.text("browser_download_url") ?: return@mapNotNull null
+                val url = resolveAssetUrl(rawUrl, baseUrl)
                 val sha = asset.text("digest")?.takeIf { it.startsWith("sha256:") }?.removePrefix("sha256:")?.lowercase()
                 Triple(match.groupValues[1] == "-full", match.groupValues[2], AppReleaseAsset(name, url, asset.number("size") ?: 0L, sha))
             }
@@ -170,5 +182,5 @@ object AppUpdateCatalog {
 
     /** 下载目录里留下的安装包名对应的版本；用来清掉已经装上的旧包。 */
     fun versionOfApk(fileName: String): String? =
-        Regex("""^CyIME-(\d+(?:\.\d+)*)""").find(fileName)?.groupValues?.get(1)
+        Regex("""^(?:EasyInput|RenyiIME|CyIME)-(\d+(?:\.\d+)*)""").find(fileName)?.groupValues?.get(1)
 }

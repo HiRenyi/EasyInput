@@ -124,7 +124,7 @@ internal fun AppUpdateSection() {
                     is AppUpdateState.Available -> { prompt.notesFor = current.release }
                     is AppUpdateState.Downloading -> AppUpdater.cancelDownload()
                     is AppUpdateState.ReadyToInstall -> if (!AppUpdater.install(context, current.file)) {
-                        com.kingzcheung.xime.ui.i18n.UiToast.makeText(context, "请允许 CyIME 安装应用，然后重新点击「检查更新」", Toast.LENGTH_LONG).show()
+                        com.kingzcheung.xime.ui.i18n.UiToast.makeText(context, "请允许 EasyInput 安装应用，然后重新点击「检查更新」", Toast.LENGTH_LONG).show()
                     }
                     is AppUpdateState.Failed -> current.release?.let { prompt.startDownload(context, uriHandler, it) } ?: AppUpdater.check(context)
                     else -> AppUpdater.check(context)
@@ -174,12 +174,17 @@ internal class AppUpdatePrompt {
     /** 正在给用户看更新内容的版本。 */
     var notesFor by mutableStateOf<AppRelease?>(null)
     var meteredFor by mutableStateOf<AppRelease?>(null)
+    /** 用户刚点过下载的版本；下载完成且当前页在前台时自动调起系统安装器。 */
+    var autoInstallVersion by mutableStateOf<String?>(null)
 
     /** 开始下载：没有适合的安装包（或自用版）去发布页；用移动数据时先问。 */
     fun startDownload(context: android.content.Context, uriHandler: UriHandler, release: AppRelease) {
         if (release.asset == null) uriHandler.openUri(release.pageUrl)
         else if (AppUpdater.isMeteredNetwork(context)) meteredFor = release
-        else AppUpdater.download(context, release)
+        else {
+            autoInstallVersion = release.version
+            AppUpdater.download(context, release)
+        }
     }
 }
 
@@ -190,6 +195,20 @@ internal fun rememberAppUpdatePrompt(): AppUpdatePrompt = remember { AppUpdatePr
 internal fun AppUpdatePromptDialogs(prompt: AppUpdatePrompt) {
     val context = LocalContext.current
     val uriHandler = LocalUriHandler.current
+    val updateState by AppUpdater.state.collectAsState()
+    LaunchedEffect(updateState, prompt.autoInstallVersion) {
+        val ready = updateState as? AppUpdateState.ReadyToInstall ?: return@LaunchedEffect
+        if (prompt.autoInstallVersion != null && ready.release.version == prompt.autoInstallVersion) {
+            prompt.autoInstallVersion = null
+            if (!AppUpdater.install(context, ready.file)) {
+                com.kingzcheung.xime.ui.i18n.UiToast.makeText(
+                    context,
+                    "请允许 EasyInput 安装应用，允许后返回再点一次即可安装",
+                    Toast.LENGTH_LONG,
+                ).show()
+            }
+        }
+    }
     prompt.notesFor?.let { release ->
         AppUpdateNotesDialog(
             release = release,
@@ -213,6 +232,7 @@ internal fun AppUpdatePromptDialogs(prompt: AppUpdatePrompt) {
             confirmButton = {
                 TextButton(onClick = {
                     prompt.meteredFor = null
+                    prompt.autoInstallVersion = release.version
                     AppUpdater.download(context, release)
                 }) { Text("下载") }
             },
@@ -277,23 +297,41 @@ private fun AppUpdateNotesDialog(release: AppRelease, onUpdate: () -> Unit, onLa
  * 设置首页顶上的新版本提示。查到新版本时点了先看更新内容，在弹窗里选更新；正在下或已下好时点了去关于页。
  */
 @Composable
-internal fun AppUpdateHomeNotice(state: AppUpdateState, release: AppRelease, onShowNotes: () -> Unit, onOpenAbout: () -> Unit) {
+internal fun AppUpdateHomeNotice(
+    state: AppUpdateState,
+    release: AppRelease,
+    onShowNotes: () -> Unit,
+    onInstall: (java.io.File) -> Unit,
+    onOpenAbout: () -> Unit,
+) {
     val summary = remember(release) { release.notes.firstOrNull()?.let { ReleaseNoteMarkdown.summary(it.markdown, maxChars = 40) }.orEmpty() }
     val subtitle = when (state) {
         is AppUpdateState.Downloading ->
             if (state.total > 0) "下载进度 ${(state.downloaded * 100 / state.total).coerceIn(0, 100)}%，点击前往「关于」查看"
             else "正在下载，点击前往「关于」查看"
-        is AppUpdateState.ReadyToInstall -> "下载完成，点击前往「关于」安装"
+        is AppUpdateState.ReadyToInstall -> "下载完成，点击立即安装"
         else -> if (summary.isNotEmpty()) "新内容：$summary" else "当前版本 ${BuildConfig.VERSION_NAME}，点击查看更新内容"
+    }
+    val statusLabel = when (state) {
+        is AppUpdateState.Downloading ->
+            if (state.total > 0) "${(state.downloaded * 100 / state.total).coerceIn(0, 100)}%" else "下载中"
+        is AppUpdateState.ReadyToInstall -> "可安装"
+        else -> "新版本"
     }
     SettingsSection(title = "版本更新") {
         SettingsItem(
             icon = Icons.TwoTone.SystemUpdate,
             title = "EasyInput ${release.version} 可以更新",
             subtitle = subtitle,
-            status = "新版本",
-            statusTone = SettingsStatusTone.OK,
-            onClick = if (state is AppUpdateState.Available) onShowNotes else onOpenAbout,
+            status = statusLabel,
+            statusTone = if (state is AppUpdateState.Downloading) SettingsStatusTone.NEUTRAL else SettingsStatusTone.OK,
+            onClick = {
+                when (state) {
+                    is AppUpdateState.Available -> onShowNotes()
+                    is AppUpdateState.ReadyToInstall -> onInstall(state.file)
+                    else -> onOpenAbout()
+                }
+            },
             showArrow = true,
         )
     }
@@ -307,7 +345,7 @@ internal fun ReleaseNotesHomeNotice(onOpen: () -> Unit, onDismiss: () -> Unit) {
             Box(Modifier.weight(1f)) {
                 SettingsItem(
                     icon = Icons.TwoTone.NewReleases,
-                    title = "已更新到 CyIME ${BuildConfig.VERSION_NAME}",
+                    title = "已更新到 EasyInput ${BuildConfig.VERSION_NAME}",
                     subtitle = "查看本次更新内容",
                     onClick = onOpen,
                     searchKey = "已更新提示",
